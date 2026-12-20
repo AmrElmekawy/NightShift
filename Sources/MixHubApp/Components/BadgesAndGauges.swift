@@ -14,6 +14,49 @@ enum MixHubBranding {
         }
         return NSImage(contentsOf: url)
     }
+
+    /// Renders a macOS HIG-compliant Dock icon (1024px grid, 824px continuous squircle,
+    /// transparent outer margin, subtle inner glass rim, and soft drop shadow) so it matches
+    /// native macOS Dock apps like Xcode, Terminal, and ChatGPT.
+    @MainActor
+    static var dockIconNSImage: NSImage? {
+        guard let source = logoNSImage else { return nil }
+        let canvasSize: CGFloat = 512
+        let innerSize: CGFloat = canvasSize * (824.0 / 1024.0) // Apple macOS HIG icon grid
+        let cornerRadius: CGFloat = innerSize * 0.225
+
+        let iconView = ZStack {
+            Color.clear
+            Image(nsImage: source)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .scaleEffect(1.08)
+                .frame(width: innerSize, height: innerSize)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.32),
+                                    Color.white.opacity(0.08),
+                                    Color.black.opacity(0.22)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 2
+                        )
+                )
+                .shadow(color: Color.black.opacity(0.32), radius: 10, x: 0, y: 6)
+        }
+        .frame(width: canvasSize, height: canvasSize)
+
+        let renderer = ImageRenderer(content: iconView)
+        renderer.scale = 2.0 // 1024×1024 backing store
+        return renderer.nsImage
+    }
 }
 
 struct MixHubLogoView: View {
