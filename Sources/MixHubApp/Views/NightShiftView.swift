@@ -86,7 +86,7 @@ struct NightShiftView: View {
                 Text("Queued Tasks (\(store.queuedItems.count))")
                     .font(.headline)
                 Spacer()
-                Text("v0.1 Preview: Planning & routing live • Git worktree runner planned in Spec 004")
+                Text("Planning and routing only · Overnight execution is planned")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -6,6 +6,7 @@ import Observation
 /// Sidebar navigation destinations for the main MixHub window.
 enum HubSection: String, CaseIterable, Identifiable, Hashable {
     case overview
+    case agent
     case projects
     case tasksAndIdeas
     case nightShift
@@ -17,6 +18,7 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .overview: "Overview"
+        case .agent: "Agent"
         case .projects: "Projects"
         case .tasksAndIdeas: "Tasks & Ideas"
         case .nightShift: "Night Shift"
@@ -28,6 +30,7 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
     var symbolName: String {
         switch self {
         case .overview: "gauge.with.dots.needle.67percent"
+        case .agent: "bubble.left.and.text.bubble.right"
         case .projects: "folder.badge.gearshape"
         case .tasksAndIdeas: "checklist"
         case .nightShift: "moon.stars.fill"
@@ -41,6 +44,7 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
 @Observable
 @MainActor
 final class HubStore {
+    let chat = AgentChat()
     var selectedSection: HubSection = .overview
     var selectedProjectID: UUID?
     var scanningProjectIDs: Set<UUID> = []
@@ -78,6 +82,18 @@ final class HubStore {
             try? repository.save(starter)
         }
         self.selectedProjectID = self.state.projects.first?.id
+    }
+
+    // MARK: - Agent
+
+    func applyAgentProposal(_ proposal: AgentProposal) throws {
+        guard scanningProjectIDs.isEmpty else { throw AgentError("Wait for project scans to finish.") }
+        try proposal.commit(current: state, repository: repository)
+        state = proposal.session.state
+        lastReviewerMap = proposal.session.reviewers
+        lastReviewerModelMap = proposal.session.reviewerModels
+        if project(for: selectedProjectID) == nil { selectedProjectID = state.projects.first?.id }
+        lastStatusMessage = "Applied \(proposal.session.changes.count) agent change(s)"
     }
 
     // MARK: - Computed Queries

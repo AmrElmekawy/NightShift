@@ -1,4 +1,5 @@
 import AppKit
+import MixHubCore
 import SwiftUI
 
 @MainActor
@@ -20,6 +21,18 @@ final class MixHubAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum MixHubEntry {
+    @MainActor static func main() throws {
+        let args = CommandLine.arguments
+        if args.dropFirst().first == "--mixhub-mcp" {
+            guard args.count == 3 else { throw AgentError("Missing MCP session.") }
+            try MCPServer.run(directory: URL(fileURLWithPath: args[2], isDirectory: true))
+            return
+        }
+        MixHubApp.main()
+    }
+}
+
 struct MixHubApp: App {
     @NSApplicationDelegateAdaptor(MixHubAppDelegate.self) private var appDelegate
     @State private var store = HubStore()

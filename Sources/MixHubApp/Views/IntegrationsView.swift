@@ -50,7 +50,7 @@ struct IntegrationsView: View {
             id: "runner",
             name: "Night Shift Git Worktree Runner",
             symbol: "moon.stars.fill",
-            specSlug: "004-night-shift-runner",
+            specSlug: "night-shift-runner",
             protocolName: "AgentWorker",
             description: "Execute queued tasks in isolated git worktrees overnight with caffeinate & Morning Briefing triage."
         )

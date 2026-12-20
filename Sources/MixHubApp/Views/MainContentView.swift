@@ -29,7 +29,20 @@ struct MainContentView: View {
                     HStack {
                         Text(section.title)
                         Spacer()
-                        if section == .nightShift && !store.queuedItems.isEmpty {
+                        if section == .agent {
+                            if let proposal = store.chat.proposal {
+                                Text("Draft · \(proposal.session.changes.count)")
+                                    .font(.caption2.monospacedDigit().weight(.bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.2), in: Capsule())
+                                    .foregroundStyle(Color.accentColor)
+                            } else if store.chat.running {
+                                Circle()
+                                    .fill(Color.accentColor)
+                                    .frame(width: 7, height: 7)
+                            }
+                        } else if section == .nightShift && !store.queuedItems.isEmpty {
                             Text("\(store.queuedItems.count)")
                                 .font(.caption2.monospacedDigit().weight(.bold))
                                 .padding(.horizontal, 6)
@@ -54,6 +67,8 @@ struct MainContentView: View {
                 switch store.selectedSection {
                 case .overview:
                     DashboardOverviewView()
+                case .agent:
+                    AgentView()
                 case .projects:
                     ProjectsView()
                 case .tasksAndIdeas:
@@ -75,7 +90,7 @@ struct MainContentView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Text("MixHub v0.1 • Spec 001")
+                        Text("MixHub")
                             .font(.caption2.monospaced())
                             .foregroundStyle(.tertiary)
                     }

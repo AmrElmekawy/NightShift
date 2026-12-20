@@ -112,12 +112,16 @@ public struct LocalProjectScanner: ProjectAnalyzer, Sendable {
         // Walk project tree safely, skipping heavy/vendor directories.
         if let enumerator = fm.enumerator(
             at: rootURL,
-            includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .isSymbolicLinkKey, .isRegularFileKey],
             options: [.skipsPackageDescendants]
         ) {
             while let fileURL = enumerator.nextObject() as? URL {
                 let name = fileURL.lastPathComponent
-                let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+                let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .isSymbolicLinkKey, .isRegularFileKey])
+                guard resourceValues?.isSymbolicLink == false else {
+                    enumerator.skipDescendants()
+                    continue
+                }
 
                 if resourceValues?.isDirectory == true {
                     if Self.ignoredDirectoryNames.contains(name) {
@@ -131,6 +135,7 @@ public struct LocalProjectScanner: ProjectAnalyzer, Sendable {
                     continue
                 }
 
+                guard resourceValues?.isRegularFile == true else { continue }
                 guard filesScanned < maxFilesToInspect else { break }
 
                 let ext = fileURL.pathExtension.lowercased()
@@ -363,13 +368,14 @@ public struct LocalProjectScanner: ProjectAnalyzer, Sendable {
 
     private func inspectGitStatus(at rootURL: URL) -> (branch: String?, uncommittedCount: Int) {
         let gitDir = rootURL.appendingPathComponent(".git")
-        guard FileManager.default.fileExists(atPath: gitDir.path) else {
+        guard (try? gitDir.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else {
             return (nil, 0)
         }
 
         var branch: String?
         let headFile = gitDir.appendingPathComponent("HEAD")
-        if let headContent = try? String(contentsOf: headFile, encoding: .utf8)
+        if (try? headFile.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+           let headContent = try? String(contentsOf: headFile, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         {
             if headContent.hasPrefix("ref: refs/heads/") {
@@ -382,7 +388,7 @@ public struct LocalProjectScanner: ProjectAnalyzer, Sendable {
         // Fast porcelain status check.
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["git", "-C", rootURL.path, "status", "--porcelain"]
+        process.arguments = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", rootURL.path, "status", "--porcelain"]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
