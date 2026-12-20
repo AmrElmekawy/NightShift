@@ -193,21 +193,31 @@ struct DashboardOverviewView: View {
 
             VStack(spacing: 8) {
                 ForEach(store.activeProjects.prefix(4)) { project in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(project.name)
-                                .font(.subheadline.weight(.semibold))
-                            Text(project.summary.isEmpty ? "No description" : project.summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                    Button {
+                        store.openProject(project.id)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(project.name)
+                                    .font(.subheadline.weight(.semibold))
+                                Text(project.summary.isEmpty ? (project.localPath ?? "Click to view tasks & scan") : project.summary)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            if store.actionableSuggestionCount(for: project.id) > 0 {
+                                Label("\(store.actionableSuggestionCount(for: project.id))", systemImage: "sparkles")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.orange)
+                            }
+                            SourceBadge(source: project.source)
+                            TierBadge(tier: project.defaultTier)
                         }
-                        Spacer()
-                        SourceBadge(source: project.source)
-                        TierBadge(tier: project.defaultTier)
+                        .padding(10)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
                     }
-                    .padding(10)
-                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                    .buttonStyle(.plain)
                 }
             }
         }

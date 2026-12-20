@@ -42,6 +42,8 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
 @MainActor
 final class HubStore {
     var selectedSection: HubSection = .overview
+    var selectedProjectID: UUID?
+    var scanningProjectIDs: Set<UUID> = []
     var state: HubState
     var lastStatusMessage: String?
     var lastReviewerMap: [UUID: UUID] = [:]
@@ -49,15 +51,18 @@ final class HubStore {
     private let repository: any StateRepository
     private let engine: HubWorkspaceEngine
     private let detector: LocalEnvironmentDetector
+    private let analyzer: any ProjectAnalyzer
 
     init(
         repository: any StateRepository = JSONStateRepository(),
         engine: HubWorkspaceEngine = HubWorkspaceEngine(),
-        detector: LocalEnvironmentDetector = LocalEnvironmentDetector()
+        detector: LocalEnvironmentDetector = LocalEnvironmentDetector(),
+        analyzer: any ProjectAnalyzer = LocalProjectScanner()
     ) {
         self.repository = repository
         self.engine = engine
         self.detector = detector
+        self.analyzer = analyzer
 
         let detected = detector.detectAll()
         if let saved = try? repository.load() {
@@ -71,6 +76,7 @@ final class HubStore {
             self.state = starter
             try? repository.save(starter)
         }
+        self.selectedProjectID = self.state.projects.first?.id
     }
 
     // MARK: - Computed Queries
@@ -118,7 +124,35 @@ final class HubStore {
         state.workItems.filter { $0.projectID == projectID && $0.status != .done }.count
     }
 
-    // MARK: - Projects CRUD
+    func workItems(for projectID: UUID) -> [WorkItem] {
+        state.workItems
+            .filter { $0.projectID == projectID }
+            .sorted { lhs, rhs in
+                if lhs.status == .queuedForNightShift && rhs.status != .queuedForNightShift { return true }
+                if lhs.status != .queuedForNightShift && rhs.status == .queuedForNightShift { return false }
+                if lhs.priority != rhs.priority { return lhs.priority < rhs.priority }
+                return lhs.createdAt > rhs.createdAt
+            }
+    }
+
+    func scanReport(for projectID: UUID) -> ProjectScanReport? {
+        state.scanReports[projectID]
+    }
+
+    func actionableSuggestionCount(for projectID: UUID) -> Int {
+        state.scanReports[projectID]?.actionableSuggestions.count ?? 0
+    }
+
+    func isScanning(projectID: UUID) -> Bool {
+        scanningProjectIDs.contains(projectID)
+    }
+
+    func openProject(_ projectID: UUID) {
+        selectedProjectID = projectID
+        selectedSection = .projects
+    }
+
+    // MARK: - Projects CRUD & Scanning
 
     func addProject(
         name: String,
@@ -139,7 +173,11 @@ final class HubStore {
             defaultTier: defaultTier,
             preferredProviderID: preferredProviderID
         ) {
+            selectedProjectID = added.id
             persist("Added project \"\(added.name)\"")
+            if added.localPath != nil {
+                scanProject(added.id)
+            }
         }
     }
 
@@ -153,8 +191,69 @@ final class HubStore {
         persist()
     }
 
+    func attachLocalFolder(to projectID: UUID) {
+        guard let picked = pickLocalFolder() else { return }
+        engine.updateProjectLocalPath(in: &state, projectID: projectID, localPath: picked)
+        persist("Attached folder to project")
+        scanProject(projectID)
+    }
+
+    func scanProject(_ projectID: UUID) {
+        guard let project = project(for: projectID) else { return }
+        guard !scanningProjectIDs.contains(projectID) else { return }
+
+        scanningProjectIDs.insert(projectID)
+        lastStatusMessage = "Scanning \"\(project.name)\"…"
+        let analyzer = self.analyzer
+
+        Task { [weak self] in
+            let report = await Task.detached(priority: .userInitiated) {
+                await analyzer.analyze(project: project)
+            }.value
+
+            guard let self else { return }
+            self.scanningProjectIDs.remove(projectID)
+            self.engine.storeScanReport(report, in: &self.state)
+            if let error = report.errorMessage {
+                self.persist("Scan note for \"\(project.name)\": \(error)")
+            } else {
+                let count = self.actionableSuggestionCount(for: projectID)
+                self.persist("Scanned \"\(project.name)\" — \(count) suggested tasks ready")
+            }
+        }
+    }
+
+    func acceptSuggestions(
+        projectID: UUID,
+        suggestionIDs: Set<UUID>,
+        queueForNightShift: Bool
+    ) {
+        guard !suggestionIDs.isEmpty else { return }
+        let added = engine.acceptSuggestions(
+            in: &state,
+            projectID: projectID,
+            suggestionIDs: suggestionIDs,
+            queueForNightShift: queueForNightShift
+        )
+        guard !added.isEmpty else { return }
+        if queueForNightShift {
+            autoDistributeNightShift()
+            lastStatusMessage = "Added \(added.count) suggested task(s) to Night Shift & auto-distributed models"
+        } else {
+            persist("Added \(added.count) suggested task(s) to project backlog")
+        }
+    }
+
+    func dismissSuggestion(projectID: UUID, suggestionID: UUID) {
+        engine.dismissSuggestion(in: &state, projectID: projectID, suggestionID: suggestionID)
+        persist()
+    }
+
     func deleteProject(_ projectID: UUID) {
         engine.deleteProject(in: &state, projectID: projectID)
+        if selectedProjectID == projectID {
+            selectedProjectID = state.projects.first?.id
+        }
         persist("Removed project")
     }
 

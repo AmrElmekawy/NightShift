@@ -63,11 +63,116 @@ public struct HubWorkspaceEngine: Sendable {
         state.projects[idx].lastTouchedAt = now
     }
 
+    public func updateProjectLocalPath(
+        in state: inout HubState,
+        projectID: UUID,
+        localPath: String?,
+        now: Date = Date()
+    ) {
+        guard let idx = state.projects.firstIndex(where: { $0.id == projectID }) else { return }
+        let trimmed = localPath?.trimmingCharacters(in: .whitespacesAndNewlines)
+        state.projects[idx].localPath = trimmed?.isEmpty == true ? nil : trimmed
+        state.projects[idx].lastTouchedAt = now
+    }
+
     public func deleteProject(in state: inout HubState, projectID: UUID) {
         state.projects.removeAll { $0.id == projectID }
+        state.scanReports.removeValue(forKey: projectID)
         for idx in state.workItems.indices where state.workItems[idx].projectID == projectID {
             state.workItems[idx].projectID = nil
         }
+    }
+
+    // MARK: - Project Scan Reports & Suggested Tasks
+
+    /// Stores a new scan report while marking suggestions that already match existing tasks or prior dismissals.
+    public func storeScanReport(
+        _ report: ProjectScanReport,
+        in state: inout HubState
+    ) {
+        let existingTitles = Set(
+            state.workItems
+                .filter { $0.projectID == report.projectID }
+                .map { $0.title.lowercased() }
+        )
+        let priorDismissed = Set(
+            (state.scanReports[report.projectID]?.suggestions ?? [])
+                .filter(\.isDismissed)
+                .map(\.fingerprint)
+        )
+        let priorAccepted = Set(
+            (state.scanReports[report.projectID]?.suggestions ?? [])
+                .filter(\.isAccepted)
+                .map(\.fingerprint)
+        )
+
+        var merged = report
+        for idx in merged.suggestions.indices {
+            let suggestion = merged.suggestions[idx]
+            if existingTitles.contains(suggestion.title.lowercased()) || priorAccepted.contains(suggestion.fingerprint) {
+                merged.suggestions[idx].isAccepted = true
+            } else if priorDismissed.contains(suggestion.fingerprint) {
+                merged.suggestions[idx].isDismissed = true
+            }
+        }
+
+        state.scanReports[report.projectID] = merged
+    }
+
+    /// Converts selected suggested tasks into `WorkItem`s under the project (optionally queued directly for Night Shift).
+    @discardableResult
+    public func acceptSuggestions(
+        in state: inout HubState,
+        projectID: UUID,
+        suggestionIDs: Set<UUID>,
+        queueForNightShift: Bool,
+        now: Date = Date()
+    ) -> [WorkItem] {
+        guard var report = state.scanReports[projectID] else { return [] }
+        let projectSource = state.projects.first { $0.id == projectID }?.source ?? .local
+
+        var created: [WorkItem] = []
+        for idx in report.suggestions.indices {
+            let suggestion = report.suggestions[idx]
+            guard suggestionIDs.contains(suggestion.id), !suggestion.isAccepted else { continue }
+
+            let detailsText: String
+            if let ref = suggestion.fileReference, !suggestion.details.contains(ref) {
+                detailsText = "\(suggestion.details) (\(ref))"
+            } else {
+                detailsText = suggestion.details
+            }
+
+            let item = WorkItem(
+                projectID: projectID,
+                title: suggestion.title,
+                details: detailsText,
+                kind: suggestion.kind,
+                source: projectSource,
+                externalRef: suggestion.fileReference,
+                tier: suggestion.recommendedTier,
+                status: queueForNightShift ? .queuedForNightShift : .backlog,
+                priority: suggestion.category == .bug ? 1 : 2,
+                createdAt: now
+            )
+            state.workItems.insert(item, at: 0)
+            created.append(item)
+            report.suggestions[idx].isAccepted = true
+        }
+
+        state.scanReports[projectID] = report
+        return created
+    }
+
+    public func dismissSuggestion(
+        in state: inout HubState,
+        projectID: UUID,
+        suggestionID: UUID
+    ) {
+        guard var report = state.scanReports[projectID],
+              let idx = report.suggestions.firstIndex(where: { $0.id == suggestionID }) else { return }
+        report.suggestions[idx].isDismissed = true
+        state.scanReports[projectID] = report
     }
 
     // MARK: - Work Items & Ideas

@@ -44,18 +44,41 @@ public struct HubState: Codable, Hashable, Sendable {
     public var projects: [Project]
     public var workItems: [WorkItem]
     public var nightShift: NightShiftPlan
+    /// Latest scan report keyed by `Project.id`.
+    public var scanReports: [UUID: ProjectScanReport]
 
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = 2,
         providers: [AIProvider],
         projects: [Project],
         workItems: [WorkItem],
-        nightShift: NightShiftPlan = NightShiftPlan()
+        nightShift: NightShiftPlan = NightShiftPlan(),
+        scanReports: [UUID: ProjectScanReport] = [:]
     ) {
         self.schemaVersion = schemaVersion
         self.providers = providers
         self.projects = projects
         self.workItems = workItems
         self.nightShift = nightShift
+        self.scanReports = scanReports
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case providers
+        case projects
+        case workItems
+        case nightShift
+        case scanReports
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        self.providers = try container.decode([AIProvider].self, forKey: .providers)
+        self.projects = try container.decode([Project].self, forKey: .projects)
+        self.workItems = try container.decode([WorkItem].self, forKey: .workItems)
+        self.nightShift = try container.decodeIfPresent(NightShiftPlan.self, forKey: .nightShift) ?? NightShiftPlan()
+        self.scanReports = try container.decodeIfPresent([UUID: ProjectScanReport].self, forKey: .scanReports) ?? [:]
     }
 }
