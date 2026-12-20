@@ -1,0 +1,27 @@
+# SwiftPM / Xcode
+.build/
+.swiftpm/
+Packages/
+Package.resolved
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Agent local runtime/credential artifacts (keep skills & commands tracked)
+.claude/settings.local.json
+.claude/*.local.*
+.agents/*.local.*
+.gemini/settings.local.json
+.opencode/*.local.*
+
+# Local MixHub runtime state if tested inside repo
+.mixhub-dev-state/
