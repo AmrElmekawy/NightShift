@@ -65,7 +65,11 @@ public struct WorkItem: Identifiable, Codable, Hashable, Sendable {
     public var priority: Int
     /// Assigned AI provider from manual override or `QuotaScheduler`.
     public var assignedProviderID: UUID?
-    /// Human-readable explanation of why this provider was selected (or why unassigned).
+    /// Concrete assigned model ID resolved by `QuotaScheduler` (e.g. "google-gemini-neon").
+    public var assignedModelID: String?
+    /// Human-readable assigned model name (e.g. "Gemini Neon", "Claude Opus").
+    public var assignedModelName: String?
+    /// Human-readable explanation of why this provider/model was selected (or why unassigned).
     public var routingReason: String?
     public var createdAt: Date
 
@@ -81,6 +85,8 @@ public struct WorkItem: Identifiable, Codable, Hashable, Sendable {
         status: WorkItemStatus = .backlog,
         priority: Int = 2,
         assignedProviderID: UUID? = nil,
+        assignedModelID: String? = nil,
+        assignedModelName: String? = nil,
         routingReason: String? = nil,
         createdAt: Date = Date()
     ) {
@@ -95,7 +101,46 @@ public struct WorkItem: Identifiable, Codable, Hashable, Sendable {
         self.status = status
         self.priority = priority
         self.assignedProviderID = assignedProviderID
+        self.assignedModelID = assignedModelID
+        self.assignedModelName = assignedModelName
         self.routingReason = routingReason
         self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case projectID
+        case title
+        case details
+        case kind
+        case source
+        case externalRef
+        case tier
+        case status
+        case priority
+        case assignedProviderID
+        case assignedModelID
+        case assignedModelName
+        case routingReason
+        case createdAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.projectID = try container.decodeIfPresent(UUID.self, forKey: .projectID)
+        self.title = try container.decode(String.self, forKey: .title)
+        self.details = try container.decodeIfPresent(String.self, forKey: .details) ?? ""
+        self.kind = try container.decodeIfPresent(WorkItemKind.self, forKey: .kind) ?? .task
+        self.source = try container.decodeIfPresent(TaskSourceKind.self, forKey: .source) ?? .local
+        self.externalRef = try container.decodeIfPresent(String.self, forKey: .externalRef)
+        self.tier = try container.decodeIfPresent(ModelTier.self, forKey: .tier) ?? .mid
+        self.status = try container.decodeIfPresent(WorkItemStatus.self, forKey: .status) ?? .backlog
+        self.priority = try container.decodeIfPresent(Int.self, forKey: .priority) ?? 2
+        self.assignedProviderID = try container.decodeIfPresent(UUID.self, forKey: .assignedProviderID)
+        self.assignedModelID = try container.decodeIfPresent(String.self, forKey: .assignedModelID)
+        self.assignedModelName = try container.decodeIfPresent(String.self, forKey: .assignedModelName)
+        self.routingReason = try container.decodeIfPresent(String.self, forKey: .routingReason)
+        self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }
 }

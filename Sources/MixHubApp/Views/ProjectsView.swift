@@ -133,6 +133,7 @@ private struct AddProjectSheet: View {
     @State private var source: TaskSourceKind = .local
     @State private var defaultTier: ModelTier = .mid
     @State private var preferredProviderID: UUID? = nil
+    @State private var preferredModelID: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -179,6 +180,29 @@ private struct AddProjectSheet: View {
                         Text(provider.displayName).tag(UUID?.some(provider.id))
                     }
                 }
+                .onChange(of: preferredProviderID) { _, newProviderID in
+                    if let modelID = preferredModelID, let newProviderID {
+                        let owned = store.provider(for: newProviderID)?.model(for: modelID) != nil
+                        if !owned { preferredModelID = nil }
+                    }
+                }
+
+                Picker("Preferred Model", selection: $preferredModelID) {
+                    if let provider = store.provider(for: preferredProviderID) {
+                        let fallbackName = provider.defaultModel(for: defaultTier)?.displayName ?? "Tier Default"
+                        Text("Auto (\(fallbackName))").tag(String?.none)
+                        ForEach(provider.enabledModels) { model in
+                            Text("\(model.displayName) [\(model.tier.label)]").tag(String?.some(model.id))
+                        }
+                    } else {
+                        Text("Auto (By Tier)").tag(String?.none)
+                        ForEach(store.state.providers) { provider in
+                            ForEach(provider.enabledModels) { model in
+                                Text("\(provider.displayName) · \(model.displayName)").tag(String?.some(model.id))
+                            }
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
 
@@ -193,7 +217,8 @@ private struct AddProjectSheet: View {
                         remoteURL: remoteURL,
                         source: source,
                         defaultTier: defaultTier,
-                        preferredProviderID: preferredProviderID
+                        preferredProviderID: preferredProviderID,
+                        preferredModelID: preferredModelID
                     )
                     dismiss()
                 }

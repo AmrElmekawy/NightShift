@@ -21,6 +21,7 @@ public struct HubWorkspaceEngine: Sendable {
         source: TaskSourceKind = .local,
         defaultTier: ModelTier = .mid,
         preferredProviderID: UUID? = nil,
+        preferredModelID: String? = nil,
         now: Date = Date()
     ) -> Project? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -34,6 +35,7 @@ public struct HubWorkspaceEngine: Sendable {
             source: source,
             defaultTier: defaultTier,
             preferredProviderID: preferredProviderID,
+            preferredModelID: preferredModelID,
             status: .active,
             lastTouchedAt: now
         )
@@ -60,6 +62,32 @@ public struct HubWorkspaceEngine: Sendable {
     ) {
         guard let idx = state.projects.firstIndex(where: { $0.id == projectID }) else { return }
         state.projects[idx].preferredProviderID = providerID
+        // Clear pinned model if it does not belong to the newly chosen provider.
+        if let pinnedModelID = state.projects[idx].preferredModelID, let providerID {
+            let ownsModel = state.providers
+                .first { $0.id == providerID }?
+                .model(for: pinnedModelID) != nil
+            if !ownsModel {
+                state.projects[idx].preferredModelID = nil
+            }
+        }
+        state.projects[idx].lastTouchedAt = now
+    }
+
+    public func updateProjectPreferredModel(
+        in state: inout HubState,
+        projectID: UUID,
+        modelID: String?,
+        now: Date = Date()
+    ) {
+        guard let idx = state.projects.firstIndex(where: { $0.id == projectID }) else { return }
+        state.projects[idx].preferredModelID = modelID
+        // If user picks a specific model while provider is Auto, automatically associate its owning provider too.
+        if let modelID, state.projects[idx].preferredProviderID == nil {
+            if let owner = state.providers.first(where: { $0.model(for: modelID) != nil }) {
+                state.projects[idx].preferredProviderID = owner.id
+            }
+        }
         state.projects[idx].lastTouchedAt = now
     }
 
@@ -216,6 +244,8 @@ public struct HubWorkspaceEngine: Sendable {
         if state.workItems[idx].status == .queuedForNightShift {
             state.workItems[idx].status = .backlog
             state.workItems[idx].assignedProviderID = nil
+            state.workItems[idx].assignedModelID = nil
+            state.workItems[idx].assignedModelName = nil
             state.workItems[idx].routingReason = nil
         } else {
             state.workItems[idx].status = .queuedForNightShift
@@ -291,13 +321,100 @@ public struct HubWorkspaceEngine: Sendable {
         }
     }
 
+    // MARK: - Provider Model Catalog CRUD
+
+    @discardableResult
+    public func addModel(
+        to state: inout HubState,
+        providerID: UUID,
+        displayName: String,
+        cliModelFlag: String? = nil,
+        tier: ModelTier,
+        makeDefaultForTier: Bool = false
+    ) -> AIModel? {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let idx = state.providers.firstIndex(where: { $0.id == providerID }) else { return nil }
+
+        let hasExistingDefault = state.providers[idx].availableModels.contains { $0.tier == tier && $0.isDefaultForTier }
+        let shouldBeDefault = makeDefaultForTier || !hasExistingDefault
+        if shouldBeDefault {
+            for mIdx in state.providers[idx].availableModels.indices where state.providers[idx].availableModels[mIdx].tier == tier {
+                state.providers[idx].availableModels[mIdx].isDefaultForTier = false
+            }
+        }
+
+        let flag = cliModelFlag?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = AIModel(
+            displayName: trimmed,
+            cliModelFlag: flag?.isEmpty == true ? nil : flag,
+            tier: tier,
+            isDefaultForTier: shouldBeDefault,
+            isEnabled: true
+        )
+        state.providers[idx].availableModels.append(model)
+        if !state.providers[idx].supportedTiers.contains(tier) {
+            state.providers[idx].supportedTiers.append(tier)
+            state.providers[idx].supportedTiers.sort { $0.rank > $1.rank }
+        }
+        return model
+    }
+
+    public func setDefaultModelForTier(
+        in state: inout HubState,
+        providerID: UUID,
+        modelID: String
+    ) {
+        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }),
+              let target = state.providers[idx].availableModels.first(where: { $0.id == modelID }) else { return }
+
+        for mIdx in state.providers[idx].availableModels.indices {
+            if state.providers[idx].availableModels[mIdx].tier == target.tier {
+                state.providers[idx].availableModels[mIdx].isDefaultForTier = (state.providers[idx].availableModels[mIdx].id == modelID)
+            }
+            if state.providers[idx].availableModels[mIdx].id == modelID {
+                state.providers[idx].availableModels[mIdx].isEnabled = true
+            }
+        }
+    }
+
+    public func toggleModelEnabled(
+        in state: inout HubState,
+        providerID: UUID,
+        modelID: String
+    ) {
+        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }),
+              let mIdx = state.providers[idx].availableModels.firstIndex(where: { $0.id == modelID }) else { return }
+
+        let currentlyEnabled = state.providers[idx].availableModels[mIdx].isEnabled
+        // Keep at least one enabled model on the provider.
+        if currentlyEnabled && state.providers[idx].enabledModels.count <= 1 {
+            return
+        }
+        state.providers[idx].availableModels[mIdx].isEnabled.toggle()
+    }
+
+    public func removeModel(
+        in state: inout HubState,
+        providerID: UUID,
+        modelID: String
+    ) {
+        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }),
+              state.providers[idx].availableModels.count > 1 else { return }
+
+        state.providers[idx].availableModels.removeAll { $0.id == modelID }
+        for pIdx in state.projects.indices where state.projects[pIdx].preferredModelID == modelID {
+            state.projects[pIdx].preferredModelID = nil
+        }
+    }
+
     // MARK: - Night Shift Distribution
 
     @discardableResult
     public func distributeNightShift(
         in state: inout HubState,
         now: Date = Date()
-    ) -> (assignedCount: Int, totalCount: Int, reviewerMap: [UUID: UUID]) {
+    ) -> (assignedCount: Int, totalCount: Int, reviewerMap: [UUID: UUID], reviewerModelMap: [UUID: String]) {
         let decisions = scheduler.distribute(
             items: state.workItems,
             providers: state.providers,
@@ -308,11 +425,14 @@ public struct HubWorkspaceEngine: Sendable {
 
         var assignedCount = 0
         var reviewerMap: [UUID: UUID] = [:]
+        var reviewerModelMap: [UUID: String] = [:]
 
         for idx in state.workItems.indices {
             let itemID = state.workItems[idx].id
             if let decision = decisions[itemID] {
                 state.workItems[idx].assignedProviderID = decision.providerID
+                state.workItems[idx].assignedModelID = decision.modelID
+                state.workItems[idx].assignedModelName = decision.modelName
                 state.workItems[idx].routingReason = decision.reason
                 if decision.providerID != nil {
                     assignedCount += 1
@@ -320,10 +440,13 @@ public struct HubWorkspaceEngine: Sendable {
                 if let reviewerID = decision.reviewerProviderID {
                     reviewerMap[itemID] = reviewerID
                 }
+                if let reviewerModel = decision.reviewerModelName {
+                    reviewerModelMap[itemID] = reviewerModel
+                }
             }
         }
 
         state.nightShift.lastDistributedAt = now
-        return (assignedCount, decisions.count, reviewerMap)
+        return (assignedCount, decisions.count, reviewerMap, reviewerModelMap)
     }
 }

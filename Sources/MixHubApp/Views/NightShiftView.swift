@@ -139,7 +139,8 @@ struct NightShiftView: View {
 
                         VStack(alignment: .trailing, spacing: 4) {
                             if let assigned = store.provider(for: item.assignedProviderID) {
-                                Label("Builder: \(assigned.displayName)", systemImage: assigned.kind.symbolName)
+                                let builderLabel = item.assignedModelName.map { "\(assigned.displayName) · \($0)" } ?? assigned.displayName
+                                Label("Builder: \(builderLabel)", systemImage: assigned.kind.symbolName)
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(assigned.kind.accentColor)
                             } else {
@@ -149,7 +150,8 @@ struct NightShiftView: View {
                             }
 
                             if let reviewer = store.provider(for: store.lastReviewerMap[item.id]) {
-                                Label("Reviewer: \(reviewer.displayName)", systemImage: "checkmark.shield")
+                                let reviewerLabel = store.lastReviewerModelMap[item.id] ?? reviewer.displayName
+                                Label("Reviewer: \(reviewerLabel)", systemImage: "checkmark.shield")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }

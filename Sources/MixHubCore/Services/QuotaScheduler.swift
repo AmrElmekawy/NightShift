@@ -4,23 +4,33 @@ import Foundation
 public struct SchedulingDecision: Hashable, Sendable {
     public let workItemID: UUID
     public let providerID: UUID?
+    public let modelID: String?
+    public let modelName: String?
     public let reviewerProviderID: UUID?
+    public let reviewerModelName: String?
     public let reason: String
 
     public init(
         workItemID: UUID,
         providerID: UUID?,
+        modelID: String? = nil,
+        modelName: String? = nil,
         reviewerProviderID: UUID? = nil,
+        reviewerModelName: String? = nil,
         reason: String
     ) {
         self.workItemID = workItemID
         self.providerID = providerID
+        self.modelID = modelID
+        self.modelName = modelName
         self.reviewerProviderID = reviewerProviderID
+        self.reviewerModelName = reviewerModelName
         self.reason = reason
     }
 }
 
-/// Deterministic expiry-first scheduler that distributes Night Shift tasks across AI subscriptions.
+/// Deterministic expiry-first scheduler that distributes Night Shift tasks across AI subscriptions
+/// and resolves the concrete model (e.g. Claude Opus, Gemini Neon, GPT-5) for every task.
 public struct QuotaScheduler: Sendable {
     public init() {}
 
@@ -33,7 +43,7 @@ public struct QuotaScheduler: Sendable {
         }
     }
 
-    /// Computes optimal provider assignments for all queued Night Shift items.
+    /// Computes optimal provider + concrete model assignments for all queued Night Shift items.
     public func distribute(
         items: [WorkItem],
         providers: [AIProvider],
@@ -43,7 +53,6 @@ public struct QuotaScheduler: Sendable {
     ) -> [UUID: SchedulingDecision] {
         let projectByID = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0) })
 
-        // Track remaining spendable budget per provider for this Night Shift session.
         var remainingBudget: [UUID: Int] = [:]
         var assignedCounts: [UUID: Int] = [:]
 
@@ -75,33 +84,57 @@ public struct QuotaScheduler: Sendable {
 
         for item in orderedItems {
             let cost = Self.estimatedCostPercent(for: item.tier)
+            let project = item.projectID.flatMap { projectByID[$0] }
+            let projectPreferredProviderID = project?.preferredProviderID
+            let projectPreferredModelID = project?.preferredModelID
+
             let eligible = providers.filter { provider in
                 guard provider.isAvailableForScheduling(at: now) else { return false }
-                guard provider.supports(item.tier) else { return false }
                 let budget = remainingBudget[provider.id] ?? 0
-                return provider.quota.isUnlimited || budget >= cost
+                guard provider.quota.isUnlimited || budget >= cost else { return false }
+
+                // If the user explicitly pinned a model belonging to this provider, allow it even if tier differs.
+                if let pinnedModelID = projectPreferredModelID,
+                   let pinnedModel = provider.model(for: pinnedModelID),
+                   pinnedModel.isEnabled,
+                   (projectPreferredProviderID == nil || projectPreferredProviderID == provider.id) {
+                    return true
+                }
+                return provider.supports(item.tier)
             }
 
-            let projectPreferredID = item.projectID.flatMap { projectByID[$0]?.preferredProviderID }
-            var selected: AIProvider?
+            var selectedProvider: AIProvider?
+            var selectedModel: AIModel?
             var reason: String = ""
 
-            if let preferredID = projectPreferredID {
+            // 1. Check explicit project preferred provider and/or pinned model first.
+            if let preferredID = projectPreferredProviderID {
                 if let preferred = eligible.first(where: { $0.id == preferredID }) {
-                    selected = preferred
-                    reason = "Project preferred (\(preferred.displayName)) • \(preferred.wasteUrgency(at: now).label)"
+                    let resolved = resolveModel(on: preferred, pinnedModelID: projectPreferredModelID, tier: item.tier)
+                    selectedProvider = preferred
+                    selectedModel = resolved
+                    let modelLabel = resolved?.displayName ?? preferred.displayName
+                    reason = "Project preferred (\(modelLabel)) • \(preferred.wasteUrgency(at: now).label)"
                 } else if !plan.autoFailoverEnabled {
                     decisions[item.id] = SchedulingDecision(
                         workItemID: item.id,
                         providerID: nil,
-                        reviewerProviderID: nil,
                         reason: "Preferred provider unavailable (auto-failover off)"
                     )
                     continue
                 }
+            } else if let pinnedModelID = projectPreferredModelID {
+                // User pinned a specific model without setting preferredProviderID explicitly.
+                if let owner = eligible.first(where: { $0.model(for: pinnedModelID)?.isEnabled == true }),
+                   let pinned = owner.model(for: pinnedModelID) {
+                    selectedProvider = owner
+                    selectedModel = pinned
+                    reason = "Project pinned model (\(pinned.displayName)) • \(owner.wasteUrgency(at: now).label)"
+                }
             }
 
-            if selected == nil {
+            // 2. Otherwise rank eligible providers expiry-first.
+            if selectedProvider == nil {
                 let ranked = rankCandidates(
                     eligible,
                     for: item.tier,
@@ -110,36 +143,37 @@ public struct QuotaScheduler: Sendable {
                     now: now
                 )
                 if let best = ranked.first {
-                    selected = best
+                    let resolved = best.defaultModel(for: item.tier)
+                    selectedProvider = best
+                    selectedModel = resolved
                     let urgencyLabel = best.wasteUrgency(at: now).label
-                    if projectPreferredID != nil {
-                        reason = "Failover → \(best.displayName) (\(urgencyLabel))"
+                    let label = resolved?.displayName ?? best.displayName
+                    if projectPreferredProviderID != nil || projectPreferredModelID != nil {
+                        reason = "Failover → \(label) (\(urgencyLabel))"
                     } else if best.quota.isUnlimited {
-                        reason = "\(best.displayName) • Free tier offloads \(item.tier.label) work"
+                        reason = "\(label) • Free tier offloads \(item.tier.label) work"
                     } else {
-                        reason = "\(best.displayName) • \(urgencyLabel) (\(best.quota.remainingPercent)% left)"
+                        reason = "\(label) • \(urgencyLabel) (\(best.quota.remainingPercent)% left)"
                     }
                 }
             }
 
-            guard let chosen = selected else {
+            guard let chosen = selectedProvider else {
                 decisions[item.id] = SchedulingDecision(
                     workItemID: item.id,
                     providerID: nil,
-                    reviewerProviderID: nil,
                     reason: "No eligible \(item.tier.label)-tier provider above safety reserve"
                 )
                 continue
             }
 
-            // Deduct simulated session budget.
             assignedCounts[chosen.id, default: 0] += 1
             if !chosen.quota.isUnlimited {
                 remainingBudget[chosen.id] = max(0, (remainingBudget[chosen.id] ?? 0) - cost)
             }
 
-            // Optional cross-model reviewer from a different eligible provider.
             var reviewerID: UUID?
+            var reviewerModelName: String?
             if plan.crossModelReviewEnabled {
                 let reviewers = providers.filter { candidate in
                     candidate.id != chosen.id &&
@@ -153,18 +187,38 @@ public struct QuotaScheduler: Sendable {
                     remainingBudget: remainingBudget,
                     now: now
                 )
-                reviewerID = rankedReviewers.first?.id
+                if let reviewer = rankedReviewers.first {
+                    reviewerID = reviewer.id
+                    reviewerModelName = reviewer.defaultModel(for: .high)?.displayName
+                        ?? reviewer.defaultModel(for: .mid)?.displayName
+                }
             }
 
             decisions[item.id] = SchedulingDecision(
                 workItemID: item.id,
                 providerID: chosen.id,
+                modelID: selectedModel?.id,
+                modelName: selectedModel?.displayName,
                 reviewerProviderID: reviewerID,
+                reviewerModelName: reviewerModelName,
                 reason: reason
             )
         }
 
         return decisions
+    }
+
+    private func resolveModel(
+        on provider: AIProvider,
+        pinnedModelID: String?,
+        tier: ModelTier
+    ) -> AIModel? {
+        if let pinnedModelID,
+           let pinned = provider.model(for: pinnedModelID),
+           pinned.isEnabled {
+            return pinned
+        }
+        return provider.defaultModel(for: tier)
     }
 
     private func rankCandidates(
@@ -201,9 +255,8 @@ public struct QuotaScheduler: Sendable {
 
     private func effectiveScore(for provider: AIProvider, tier: ModelTier, now: Date) -> Int {
         let urgency = provider.wasteUrgency(at: now)
-        // For Low-tier chores, prefer free unlimited models unless a paid subscription is critically expiring.
         if tier == .low && urgency == .unlimited {
-            return 4 // beats .medium/.low paid urgency, yields only to .critical (5)
+            return 4
         }
         return urgency.priorityScore
     }

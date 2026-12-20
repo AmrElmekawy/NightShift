@@ -47,6 +47,7 @@ final class HubStore {
     var state: HubState
     var lastStatusMessage: String?
     var lastReviewerMap: [UUID: UUID] = [:]
+    var lastReviewerModelMap: [UUID: String] = [:]
 
     private let repository: any StateRepository
     private let engine: HubWorkspaceEngine
@@ -161,7 +162,8 @@ final class HubStore {
         remoteURL: String?,
         source: TaskSourceKind,
         defaultTier: ModelTier,
-        preferredProviderID: UUID?
+        preferredProviderID: UUID?,
+        preferredModelID: String? = nil
     ) {
         if let added = engine.addProject(
             to: &state,
@@ -171,7 +173,8 @@ final class HubStore {
             remoteURL: remoteURL,
             source: source,
             defaultTier: defaultTier,
-            preferredProviderID: preferredProviderID
+            preferredProviderID: preferredProviderID,
+            preferredModelID: preferredModelID
         ) {
             selectedProjectID = added.id
             persist("Added project \"\(added.name)\"")
@@ -183,12 +186,17 @@ final class HubStore {
 
     func updateProjectTier(_ projectID: UUID, tier: ModelTier) {
         engine.updateProjectTier(in: &state, projectID: projectID, tier: tier)
-        persist()
+        autoDistributeNightShift()
     }
 
     func updateProjectPreferredProvider(_ projectID: UUID, providerID: UUID?) {
         engine.updateProjectPreferredProvider(in: &state, projectID: projectID, providerID: providerID)
-        persist()
+        autoDistributeNightShift()
+    }
+
+    func updateProjectPreferredModel(_ projectID: UUID, modelID: String?) {
+        engine.updateProjectPreferredModel(in: &state, projectID: projectID, modelID: modelID)
+        autoDistributeNightShift()
     }
 
     func attachLocalFolder(to projectID: UUID) {
@@ -367,11 +375,49 @@ final class HubStore {
         autoDistributeNightShift()
     }
 
+    // MARK: - Provider Model Catalog
+
+    func addModel(
+        to providerID: UUID,
+        displayName: String,
+        cliModelFlag: String?,
+        tier: ModelTier,
+        makeDefaultForTier: Bool = false
+    ) {
+        if let added = engine.addModel(
+            to: &state,
+            providerID: providerID,
+            displayName: displayName,
+            cliModelFlag: cliModelFlag,
+            tier: tier,
+            makeDefaultForTier: makeDefaultForTier
+        ) {
+            autoDistributeNightShift()
+            lastStatusMessage = "Added model \"\(added.displayName)\" (\(tier.label))"
+        }
+    }
+
+    func setDefaultModelForTier(providerID: UUID, modelID: String) {
+        engine.setDefaultModelForTier(in: &state, providerID: providerID, modelID: modelID)
+        autoDistributeNightShift()
+    }
+
+    func toggleModelEnabled(providerID: UUID, modelID: String) {
+        engine.toggleModelEnabled(in: &state, providerID: providerID, modelID: modelID)
+        autoDistributeNightShift()
+    }
+
+    func removeModel(providerID: UUID, modelID: String) {
+        engine.removeModel(in: &state, providerID: providerID, modelID: modelID)
+        autoDistributeNightShift()
+    }
+
     // MARK: - Night Shift Distribution
 
     func autoDistributeNightShift() {
         let result = engine.distributeNightShift(in: &state)
         lastReviewerMap = result.reviewerMap
+        lastReviewerModelMap = result.reviewerModelMap
         persist("Distributed \(result.assignedCount)/\(result.totalCount) queued tasks across subscriptions")
     }
 

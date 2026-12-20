@@ -153,10 +153,11 @@ struct DashboardOverviewView: View {
                             TierBadge(tier: item.tier)
 
                             if let assigned = store.provider(for: item.assignedProviderID) {
+                                let labelText = item.assignedModelName ?? assigned.displayName
                                 HStack(spacing: 4) {
                                     Image(systemName: assigned.kind.symbolName)
                                         .foregroundStyle(assigned.kind.accentColor)
-                                    Text(assigned.displayName)
+                                    Text(labelText)
                                         .font(.caption.weight(.semibold))
                                 }
                                 .padding(.horizontal, 8)

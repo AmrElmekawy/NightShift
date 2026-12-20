@@ -119,9 +119,9 @@ struct ProjectDetailView: View {
 
             Divider()
 
-            HStack(spacing: 20) {
-                HStack(spacing: 8) {
-                    Text("Default Tier:")
+            HStack(spacing: 16) {
+                HStack(spacing: 6) {
+                    Text("Tier:")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Picker(
@@ -136,11 +136,11 @@ struct ProjectDetailView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 180)
+                    .frame(width: 170)
                 }
 
-                HStack(spacing: 8) {
-                    Text("Preferred Model:")
+                HStack(spacing: 6) {
+                    Text("Provider:")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     Picker(
@@ -155,7 +155,36 @@ struct ProjectDetailView: View {
                             Text(provider.displayName).tag(UUID?.some(provider.id))
                         }
                     }
-                    .frame(width: 175)
+                    .frame(width: 165)
+                }
+
+                HStack(spacing: 6) {
+                    Text("Model:")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Picker(
+                        "Model",
+                        selection: Binding<String?>(
+                            get: { project.preferredModelID },
+                            set: { store.updateProjectPreferredModel(project.id, modelID: $0) }
+                        )
+                    ) {
+                        if let chosenProvider = store.provider(for: project.preferredProviderID) {
+                            let defaultName = chosenProvider.defaultModel(for: project.defaultTier)?.displayName ?? "Tier Default"
+                            Text("Auto (\(defaultName))").tag(String?.none)
+                            ForEach(chosenProvider.enabledModels) { model in
+                                Text("\(model.displayName) [\(model.tier.label)]").tag(String?.some(model.id))
+                            }
+                        } else {
+                            Text("Auto (By Tier)").tag(String?.none)
+                            ForEach(store.state.providers) { provider in
+                                ForEach(provider.enabledModels) { model in
+                                    Text("\(provider.displayName) · \(model.displayName)").tag(String?.some(model.id))
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: 195)
                 }
 
                 Spacer()
@@ -578,7 +607,8 @@ private struct ProjectTaskCheckboxRow: View {
             Spacer()
 
             if isQueued, let assigned = store.provider(for: item.assignedProviderID) {
-                Label(assigned.displayName, systemImage: assigned.kind.symbolName)
+                let badgeText = item.assignedModelName ?? assigned.displayName
+                Label(badgeText, systemImage: assigned.kind.symbolName)
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)

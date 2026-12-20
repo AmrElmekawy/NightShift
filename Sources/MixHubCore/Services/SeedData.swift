@@ -201,6 +201,8 @@ public enum SeedData {
         for index in items.indices {
             if let decision = decisions[items[index].id] {
                 items[index].assignedProviderID = decision.providerID
+                items[index].assignedModelID = decision.modelID
+                items[index].assignedModelName = decision.modelName
                 items[index].routingReason = decision.reason
             }
         }

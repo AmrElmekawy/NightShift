@@ -37,6 +37,11 @@ private struct SubscriptionDetailCard: View {
     @Environment(HubStore.self) private var store
     let provider: AIProvider
 
+    @State private var showingAddModel = false
+    @State private var newModelName = ""
+    @State private var newModelFlag = ""
+    @State private var newModelTier: ModelTier = .high
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center) {
@@ -152,6 +157,121 @@ private struct SubscriptionDetailCard: View {
                 Text("Telemetry: \(provider.quota.source.label)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            // Models & Tier Mapping
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Models & Tier Defaults (\(provider.availableModels.count))", systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            showingAddModel.toggle()
+                        }
+                    } label: {
+                        Label(showingAddModel ? "Close" : "Add Model", systemImage: showingAddModel ? "xmark" : "plus")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                if showingAddModel {
+                    HStack(spacing: 8) {
+                        TextField("Model name (e.g. Gemini Neon, Claude Opus 4.6)", text: $newModelName)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("CLI flag (optional)", text: $newModelFlag)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 140)
+                        Picker("Tier", selection: $newModelTier) {
+                            ForEach(ModelTier.allCases) { tier in
+                                Text(tier.label).tag(tier)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 80)
+
+                        Button("Save") {
+                            store.addModel(
+                                to: provider.id,
+                                displayName: newModelName,
+                                cliModelFlag: newModelFlag,
+                                tier: newModelTier,
+                                makeDefaultForTier: false
+                            )
+                            newModelName = ""
+                            newModelFlag = ""
+                            showingAddModel = false
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(newModelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .padding(10)
+                    .background(Color(nsColor: .windowBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                }
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 8)], spacing: 8) {
+                    ForEach(provider.availableModels) { model in
+                        HStack(spacing: 8) {
+                            Button {
+                                store.setDefaultModelForTier(providerID: provider.id, modelID: model.id)
+                            } label: {
+                                Image(systemName: model.isDefaultForTier ? "star.fill" : "star")
+                                    .foregroundStyle(model.isDefaultForTier ? .yellow : .secondary)
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.plain)
+                            .help(model.isDefaultForTier ? "Default model for \(model.tier.label) tier" : "Set as default for \(model.tier.label) tier")
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(model.displayName)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                if let flag = model.cliModelFlag {
+                                    Text(flag)
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+
+                            Spacer()
+
+                            TierBadge(tier: model.tier)
+
+                            Button {
+                                store.toggleModelEnabled(providerID: provider.id, modelID: model.id)
+                            } label: {
+                                Image(systemName: model.isEnabled ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(model.isEnabled ? .green : .secondary)
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.plain)
+                            .help(model.isEnabled ? "Disable model" : "Enable model")
+
+                            if provider.availableModels.count > 1 {
+                                Button {
+                                    store.removeModel(providerID: provider.id, modelID: model.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Remove model")
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Color(nsColor: .windowBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                        .opacity(model.isEnabled ? 1.0 : 0.5)
+                    }
+                }
             }
         }
         .padding(16)
