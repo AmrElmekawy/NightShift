@@ -1,11 +1,21 @@
 import AppKit
 import SwiftUI
 
+@MainActor
 final class MixHubAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Ensure foreground window + menu bar behavior when launched via `swift run MixHubApp`.
+        // Ensure foreground window, custom Dock icon, and menu bar behavior when launched via Xcode or `swift run MixHubApp`.
         NSApp.setActivationPolicy(.regular)
+        if let icon = MixHubBranding.logoNSImage {
+            NSApp.applicationIconImage = icon
+        }
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            for window in NSApp.windows where window.canBecomeMain {
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
     }
 }
 

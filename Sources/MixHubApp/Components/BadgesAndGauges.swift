@@ -1,5 +1,53 @@
+import AppKit
 import MixHubCore
 import SwiftUI
+
+enum MixHubBranding {
+    static let title = "MixHub"
+    static let tagline = "Your Night Shift Orchestrator"
+    static let introSubtitle = "Unify Claude, ChatGPT/Codex, Google/Gemini, and free models—turn unused quota into completed work while you sleep."
+
+    @MainActor
+    static var logoNSImage: NSImage? {
+        guard let url = Bundle.module.url(forResource: "MixHubLogo", withExtension: "png") else {
+            return nil
+        }
+        return NSImage(contentsOf: url)
+    }
+}
+
+struct MixHubLogoView: View {
+    var size: CGFloat = 44
+
+    var body: some View {
+        Group {
+            if let nsImage = MixHubBranding.logoNSImage {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    LinearGradient(
+                        colors: [Color(red: 0.10, green: 0.12, blue: 0.28), Color(red: 0.19, green: 0.16, blue: 0.38)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    Image(systemName: "moon.stars.fill")
+                        .font(.system(size: size * 0.45, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
+        )
+        .shadow(color: Color.indigo.opacity(0.25), radius: size * 0.14, y: 2)
+    }
+}
 
 extension ModelTier {
     var tintColor: Color {

@@ -7,7 +7,24 @@ struct MainContentView: View {
         @Bindable var bindableStore = store
 
         NavigationSplitView {
-            List(HubSection.allCases, selection: $bindableStore.selectedSection) { section in
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    MixHubLogoView(size: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(MixHubBranding.title)
+                            .font(.headline.weight(.bold))
+                        Text("Night Shift Orchestrator")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+
+                List(HubSection.allCases, selection: $bindableStore.selectedSection) { section in
                 Label {
                     HStack {
                         Text(section.title)
@@ -30,7 +47,8 @@ struct MainContentView: View {
                 .tag(section)
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 250)
+            }
+            .navigationSplitViewColumnWidth(min: 205, ideal: 225, max: 260)
         } detail: {
             VStack(spacing: 0) {
                 switch store.selectedSection {

@@ -1,4 +1,8 @@
-# MixHub
+<p align="center">
+  <img src="docs/MixHubLogo.png" width="120" alt="MixHub Logo" />
+</p>
+
+# MixHub — Your Night Shift Orchestrator
 
 **Personal AI Mission Control for macOS** — unify your repositories, task boards (GitHub, Jira, Trello), pending ideas, and multiple AI subscriptions (Claude, ChatGPT/Codex, Google/Gemini, OpenCode Free) in one native macOS dashboard and menu bar app so unused quota turns into real progress while you sleep.
 

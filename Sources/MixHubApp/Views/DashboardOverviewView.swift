@@ -23,11 +23,27 @@ struct DashboardOverviewView: View {
     }
 
     private var headerSection: some View {
-        HStack(alignment: .center) {
+        HStack(alignment: .center, spacing: 16) {
+            MixHubLogoView(size: 56)
+
             VStack(alignment: .leading, spacing: 4) {
-                Text("MixHub Mission Control")
-                    .font(.largeTitle.bold())
-                Text("Turn expiring AI quotas into completed work while you sleep.")
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(MixHubBranding.title)
+                        .font(.largeTitle.bold())
+                    Text("·")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                    Text(MixHubBranding.tagline)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [.indigo, .blue, .teal],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                }
+                Text(MixHubBranding.introSubtitle)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -48,6 +64,23 @@ struct DashboardOverviewView: View {
                 .buttonStyle(.bordered)
             }
         }
+        .padding(16)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color.indigo.opacity(0.08),
+                    Color.blue.opacity(0.05),
+                    Color(nsColor: .controlBackgroundColor)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 14)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(Color.indigo.opacity(0.15), lineWidth: 1)
+        )
     }
 
     private var aiQuotaGridSection: some View {
@@ -62,7 +95,7 @@ struct DashboardOverviewView: View {
                 .buttonStyle(.link)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 195), spacing: 12)], spacing: 12) {
                 ForEach(store.state.providers) { provider in
                     ProviderSummaryCard(provider: provider)
                 }

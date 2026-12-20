@@ -8,9 +8,15 @@ struct MenuBarPopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("MixHub", systemImage: "sparkles.rectangle.stack")
-                    .font(.headline)
+            HStack(spacing: 8) {
+                MixHubLogoView(size: 24)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(MixHubBranding.title)
+                        .font(.headline)
+                    Text(MixHubBranding.tagline)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Text("\(store.queuedItems.count) queued")
                     .font(.caption.weight(.semibold))

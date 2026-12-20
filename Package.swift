@@ -24,7 +24,10 @@ let package = Package(
         .executableTarget(
             name: "MixHubApp",
             dependencies: ["MixHubCore"],
-            path: "Sources/MixHubApp"
+            path: "Sources/MixHubApp",
+            resources: [
+                .process("Resources")
+            ]
         ),
         .testTarget(
             name: "MixHubCoreTests",

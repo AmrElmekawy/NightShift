@@ -37,7 +37,7 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// Main reactive state store bridging `MixHubCore` with SwiftUI views and Menu Bar Extra.
+/// Main reactive state store bridging `MixHubCore` (`HubWorkspaceEngine`) with SwiftUI views and Menu Bar Extra.
 @Observable
 @MainActor
 final class HubStore {
@@ -47,16 +47,16 @@ final class HubStore {
     var lastReviewerMap: [UUID: UUID] = [:]
 
     private let repository: any StateRepository
-    private let scheduler: QuotaScheduler
+    private let engine: HubWorkspaceEngine
     private let detector: LocalEnvironmentDetector
 
     init(
         repository: any StateRepository = JSONStateRepository(),
-        scheduler: QuotaScheduler = QuotaScheduler(),
+        engine: HubWorkspaceEngine = HubWorkspaceEngine(),
         detector: LocalEnvironmentDetector = LocalEnvironmentDetector()
     ) {
         self.repository = repository
-        self.scheduler = scheduler
+        self.engine = engine
         self.detector = detector
 
         let detected = detector.detectAll()
@@ -129,43 +129,32 @@ final class HubStore {
         defaultTier: ModelTier,
         preferredProviderID: UUID?
     ) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        let project = Project(
-            name: trimmed,
-            summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
-            localPath: localPath?.isEmpty == true ? nil : localPath,
-            remoteURL: remoteURL?.isEmpty == true ? nil : remoteURL,
+        if let added = engine.addProject(
+            to: &state,
+            name: name,
+            summary: summary,
+            localPath: localPath,
+            remoteURL: remoteURL,
             source: source,
             defaultTier: defaultTier,
-            preferredProviderID: preferredProviderID,
-            status: .active,
-            lastTouchedAt: Date()
-        )
-        state.projects.insert(project, at: 0)
-        persist("Added project \"\(trimmed)\"")
+            preferredProviderID: preferredProviderID
+        ) {
+            persist("Added project \"\(added.name)\"")
+        }
     }
 
     func updateProjectTier(_ projectID: UUID, tier: ModelTier) {
-        guard let idx = state.projects.firstIndex(where: { $0.id == projectID }) else { return }
-        state.projects[idx].defaultTier = tier
-        state.projects[idx].lastTouchedAt = Date()
+        engine.updateProjectTier(in: &state, projectID: projectID, tier: tier)
         persist()
     }
 
     func updateProjectPreferredProvider(_ projectID: UUID, providerID: UUID?) {
-        guard let idx = state.projects.firstIndex(where: { $0.id == projectID }) else { return }
-        state.projects[idx].preferredProviderID = providerID
-        state.projects[idx].lastTouchedAt = Date()
+        engine.updateProjectPreferredProvider(in: &state, projectID: projectID, providerID: providerID)
         persist()
     }
 
     func deleteProject(_ projectID: UUID) {
-        state.projects.removeAll { $0.id == projectID }
-        for idx in state.workItems.indices where state.workItems[idx].projectID == projectID {
-            state.workItems[idx].projectID = nil
-        }
+        engine.deleteProject(in: &state, projectID: projectID)
         persist("Removed project")
     }
 
@@ -191,45 +180,34 @@ final class HubStore {
         queueForNightShift: Bool = false,
         priority: Int = 2
     ) {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        let resolvedTier = tier ?? project(for: projectID)?.defaultTier ?? .mid
-        let item = WorkItem(
+        guard let added = engine.addWorkItem(
+            to: &state,
+            title: title,
+            details: details,
             projectID: projectID,
-            title: trimmed,
-            details: details.trimmingCharacters(in: .whitespacesAndNewlines),
             kind: kind,
             source: source,
-            externalRef: externalRef?.isEmpty == true ? nil : externalRef,
-            tier: resolvedTier,
-            status: queueForNightShift ? .queuedForNightShift : .backlog,
+            externalRef: externalRef,
+            tier: tier,
+            queueForNightShift: queueForNightShift,
             priority: priority
-        )
-        state.workItems.insert(item, at: 0)
+        ) else { return }
+
         if queueForNightShift {
             autoDistributeNightShift()
         } else {
-            persist("Added \(kind.label.lowercased()) \"\(trimmed)\"")
+            persist("Added \(added.kind.label.lowercased()) \"\(added.title)\"")
         }
     }
 
     func toggleNightShiftQueue(_ itemID: UUID) {
-        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
-        if state.workItems[idx].status == .queuedForNightShift {
-            state.workItems[idx].status = .backlog
-            state.workItems[idx].assignedProviderID = nil
-            state.workItems[idx].routingReason = nil
-        } else {
-            state.workItems[idx].status = .queuedForNightShift
-        }
+        engine.toggleNightShiftQueue(in: &state, itemID: itemID)
         autoDistributeNightShift()
     }
 
     func updateWorkItemTier(_ itemID: UUID, tier: ModelTier) {
-        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
-        state.workItems[idx].tier = tier
-        if state.workItems[idx].status == .queuedForNightShift {
+        engine.updateWorkItemTier(in: &state, itemID: itemID, tier: tier)
+        if state.workItems.first(where: { $0.id == itemID })?.status == .queuedForNightShift {
             autoDistributeNightShift()
         } else {
             persist()
@@ -237,15 +215,13 @@ final class HubStore {
     }
 
     func updateWorkItemStatus(_ itemID: UUID, status: WorkItemStatus) {
-        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
-        state.workItems[idx].status = status
+        engine.updateWorkItemStatus(in: &state, itemID: itemID, status: status)
         persist()
     }
 
     func updateWorkItemPriority(_ itemID: UUID, priority: Int) {
-        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
-        state.workItems[idx].priority = min(max(priority, 1), 3)
-        if state.workItems[idx].status == .queuedForNightShift {
+        engine.updateWorkItemPriority(in: &state, itemID: itemID, priority: priority)
+        if state.workItems.first(where: { $0.id == itemID })?.status == .queuedForNightShift {
             autoDistributeNightShift()
         } else {
             persist()
@@ -253,7 +229,7 @@ final class HubStore {
     }
 
     func deleteWorkItem(_ itemID: UUID) {
-        state.workItems.removeAll { $0.id == itemID }
+        engine.deleteWorkItem(in: &state, itemID: itemID)
         persist()
     }
 
@@ -268,78 +244,36 @@ final class HubStore {
     }
 
     func toggleProviderEnabled(_ providerID: UUID, enabled: Bool) {
-        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }) else { return }
-        state.providers[idx].isEnabled = enabled
+        engine.setProviderEnabled(in: &state, providerID: providerID, enabled: enabled)
         autoDistributeNightShift()
     }
 
     func updateProviderRemaining(_ providerID: UUID, percent: Int) {
-        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }) else { return }
-        state.providers[idx].quota.remainingPercent = min(max(percent, 0), 100)
-        state.providers[idx].quota.updatedAt = Date()
+        engine.setProviderRemaining(in: &state, providerID: providerID, percent: percent)
         persist()
     }
 
     func updateProviderReserve(_ providerID: UUID, percent: Int) {
-        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }) else { return }
-        state.providers[idx].safetyReservePercent = min(max(percent, 0), 100)
+        engine.setProviderReserve(in: &state, providerID: providerID, percent: percent)
         persist()
     }
 
     func toggleProviderTier(_ providerID: UUID, tier: ModelTier) {
-        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }) else { return }
-        if state.providers[idx].supportedTiers.contains(tier) {
-            if state.providers[idx].supportedTiers.count > 1 {
-                state.providers[idx].supportedTiers.removeAll { $0 == tier }
-            }
-        } else {
-            state.providers[idx].supportedTiers.append(tier)
-            state.providers[idx].supportedTiers.sort { $0.rank > $1.rank }
-        }
+        engine.toggleProviderTier(in: &state, providerID: providerID, tier: tier)
         persist()
     }
 
     func toggleSimulatedCooldown(_ providerID: UUID) {
-        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }) else { return }
-        if state.providers[idx].quota.isCoolingDown() {
-            state.providers[idx].quota.cooldownUntil = nil
-        } else {
-            state.providers[idx].quota.cooldownUntil = Date().addingTimeInterval(3 * 3600)
-        }
+        engine.toggleCooldown(in: &state, providerID: providerID)
         autoDistributeNightShift()
     }
 
     // MARK: - Night Shift Distribution
 
     func autoDistributeNightShift() {
-        let now = Date()
-        let decisions = scheduler.distribute(
-            items: state.workItems,
-            providers: state.providers,
-            projects: state.projects,
-            plan: state.nightShift,
-            now: now
-        )
-        var reviewerMap: [UUID: UUID] = [:]
-        var assignedCount = 0
-
-        for idx in state.workItems.indices {
-            let itemID = state.workItems[idx].id
-            if let decision = decisions[itemID] {
-                state.workItems[idx].assignedProviderID = decision.providerID
-                state.workItems[idx].routingReason = decision.reason
-                if decision.providerID != nil {
-                    assignedCount += 1
-                }
-                if let reviewerID = decision.reviewerProviderID {
-                    reviewerMap[itemID] = reviewerID
-                }
-            }
-        }
-
-        lastReviewerMap = reviewerMap
-        state.nightShift.lastDistributedAt = now
-        persist("Distributed \(assignedCount)/\(decisions.count) queued tasks across subscriptions")
+        let result = engine.distributeNightShift(in: &state)
+        lastReviewerMap = result.reviewerMap
+        persist("Distributed \(result.assignedCount)/\(result.totalCount) queued tasks across subscriptions")
     }
 
     func updateNightShiftPlan(_ mutate: (inout NightShiftPlan) -> Void) {
