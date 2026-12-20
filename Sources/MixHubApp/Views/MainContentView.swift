@@ -47,12 +47,28 @@ struct MainContentView: View {
                                     .font(.caption.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                                     .background(.orange.opacity(0.2), in: Capsule())
                                     .accessibilityLabel("\(store.state.history.open.count) open questions")
-                            } else if section == .nightShift && !store.queuedItems.isEmpty {
-                                Text("\(store.queuedItems.count)")
-                                    .font(.caption2.monospacedDigit().weight(.bold))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.indigo.opacity(0.2), in: Capsule())
+                            } else if section == .nightShift {
+                                if store.nightShiftRunner.isRunning {
+                                    Text("Running")
+                                        .font(.caption2.weight(.bold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.green.opacity(0.22), in: Capsule())
+                                        .foregroundStyle(.green)
+                                } else if !store.readyForReviewItems.isEmpty {
+                                    Text("Review · \(store.readyForReviewItems.count)")
+                                        .font(.caption2.monospacedDigit().weight(.bold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.blue.opacity(0.2), in: Capsule())
+                                        .foregroundStyle(.blue)
+                                } else if !store.queuedItems.isEmpty {
+                                    Text("\(store.queuedItems.count)")
+                                        .font(.caption2.monospacedDigit().weight(.bold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.indigo.opacity(0.2), in: Capsule())
+                                }
                             } else if section == .subscriptions && !store.urgentProviders.isEmpty {
                                 Circle()
                                     .fill(Color.orange)

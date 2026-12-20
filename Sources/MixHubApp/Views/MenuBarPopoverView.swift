@@ -18,9 +18,15 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("\(store.queuedItems.count) queued")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                if store.nightShiftRunner.isRunning {
+                    Text("Running")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.green)
+                } else {
+                    Text("\(store.queuedItems.count) queued")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Divider()

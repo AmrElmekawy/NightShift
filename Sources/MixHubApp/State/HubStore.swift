@@ -48,6 +48,7 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
 @MainActor
 final class HubStore {
     let chat = AgentChat()
+    let nightShiftRunner = NightShiftCoordinator()
     var selectedSection: HubSection = .overview
     var focusedTaskID: UUID?
     var selectedProjectID: UUID?
@@ -140,6 +141,24 @@ final class HubStore {
                 if $0.priority != $1.priority { return $0.priority < $1.priority }
                 return $0.createdAt < $1.createdAt
             }
+    }
+
+    var inProgressItems: [WorkItem] {
+        state.workItems.filter { $0.status == .inProgress }
+    }
+
+    var readyForReviewItems: [WorkItem] {
+        state.workItems
+            .filter { $0.status == .readyForReview }
+            .sorted { lhs, rhs in
+                let lhsDate = state.runRecords[lhs.id]?.finishedAt ?? lhs.createdAt
+                let rhsDate = state.runRecords[rhs.id]?.finishedAt ?? rhs.createdAt
+                return lhsDate > rhsDate
+            }
+    }
+
+    func runRecord(for itemID: UUID) -> NightShiftRunRecord? {
+        state.runRecords[itemID]
     }
 
     var pendingIdeas: [WorkItem] {
@@ -466,6 +485,157 @@ final class HubStore {
     func removeModel(providerID: UUID, modelID: String) {
         engine.removeModel(in: &state, providerID: providerID, modelID: modelID)
         autoDistributeNightShift()
+    }
+
+    // MARK: - Night Shift Live Runner
+
+    func startNightShift(duration: NightShiftDuration? = nil) {
+        nightShiftRunner.start(store: self, duration: duration)
+    }
+
+    func stopNightShift() {
+        nightShiftRunner.stop(store: self)
+    }
+
+    func markTaskRunning(_ itemID: UUID, record: NightShiftRunRecord) {
+        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
+        state.workItems[idx].status = .inProgress
+        state.runRecords[itemID] = record
+        persist("Night Shift running \"\(state.workItems[idx].title)\"")
+    }
+
+    func markTaskReadyForReview(_ itemID: UUID, record: NightShiftRunRecord) {
+        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
+        state.workItems[idx].status = .readyForReview
+        state.runRecords[itemID] = record
+        persist("Ready to Review: \"\(state.workItems[idx].title)\" (\(record.commitCount) commit(s))")
+    }
+
+    func revertInterruptedTask(_ itemID: UUID) {
+        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }),
+              state.workItems[idx].status == .inProgress else { return }
+        state.workItems[idx].status = .queuedForNightShift
+        if var rec = state.runRecords[itemID] {
+            rec.finishedAt = Date()
+            rec.outcome = .cancelled
+            state.runRecords[itemID] = rec
+        }
+        autoDistributeNightShift()
+    }
+
+    func markTaskRunFailed(_ itemID: UUID, record: NightShiftRunRecord, failure: AgentFailure) {
+        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
+        state.workItems[idx].status = .queuedForNightShift
+        state.runRecords[itemID] = record
+        let event = failure.event(
+            id: UUID(),
+            provider: record.providerKind,
+            requestedModel: record.modelName,
+            retryAt: nil
+        )
+        reports.record(event, generation: state.history.generation)
+        persist("Night Shift run failed on \"\(state.workItems[idx].title)\"")
+    }
+
+    func handleRunnerUsageStop(
+        itemID: UUID,
+        providerID: UUID,
+        providerKind: AIProviderKind,
+        modelName: String,
+        retryAt: Date?,
+        reason: String,
+        runID: UUID
+    ) {
+        // Put exhausted provider into cooldown.
+        if let pIdx = state.providers.firstIndex(where: { $0.id == providerID }) {
+            state.providers[pIdx].quota.cooldownUntil = retryAt ?? Date().addingTimeInterval(3 * 3600)
+        }
+        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
+
+        if state.nightShift.autoFailoverEnabled {
+            // Requeue so the next iteration fails over to another provider, while logging the usage stop.
+            state.workItems[idx].status = .queuedForNightShift
+            var event = ActivityEvent(.usageStopped, actor: .runner, at: Date(), task: TaskSnapshot(state.workItems[idx], in: state))
+            event.provider = providerKind
+            event.model = modelName
+            event.retryAt = retryAt
+            event.runID = runID
+            event.reason = reason
+            reports.record(event, generation: state.history.generation)
+            autoDistributeNightShift()
+        } else {
+            state.workItems[idx].status = .queuedForNightShift
+            persist()
+            perform(.stop(itemID, providerKind, modelName, reason, retryAt))
+        }
+    }
+
+    @discardableResult
+    func approveRunnerTask(_ itemID: UUID, mergeToMain: Bool) -> Bool {
+        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return false }
+        let record = state.runRecords[itemID]
+        let manager = GitWorktreeManager()
+
+        do {
+            if mergeToMain, let record {
+                _ = try manager.mergeBranchIntoRepo(repoPath: record.repoPath, branchName: record.branchName)
+                manager.removeWorktree(
+                    repoPath: record.repoPath, worktreePath: record.worktreePath, deleteBranch: record.branchName)
+            } else if let record {
+                manager.removeWorktree(
+                    repoPath: record.repoPath, worktreePath: record.worktreePath, deleteBranch: nil)
+            }
+
+            let now = Date()
+            var next = state
+            next.workItems[idx].status = .done
+            next.workItems[idx].assignedProviderID = nil
+            next.workItems[idx].assignedModelID = nil
+            next.workItems[idx].assignedModelName = nil
+            next.workItems[idx].routingReason = nil
+            if var updatedRec = next.runRecords[itemID] {
+                updatedRec.outcome = .merged
+                next.runRecords[itemID] = updatedRec
+            }
+            let noteParts: [String] = [
+                record.map { mergeToMain ? "Merged \($0.branchName)" : "Approved \($0.branchName)" },
+                record.flatMap { $0.diffStat.isEmpty ? nil : $0.diffStat.split(whereSeparator: \.isNewline).last.map(String.init) },
+                record.flatMap { $0.summary.isEmpty ? nil : String($0.summary.prefix(240)) }
+            ].compactMap { $0 }
+            let evidenceNote = noteParts.joined(separator: " · ")
+
+            try ActivityRecorder.record(
+                from: committed,
+                to: &next,
+                actor: .runner,
+                now: now,
+                result: evidenceNote,
+                provider: record?.providerKind
+            )
+            try repository.save(next)
+            state = next
+            committed = next
+            saveError = nil
+            lastStatusMessage = mergeToMain ? "Merged & completed \"\(next.workItems[idx].title)\"" : "Marked done \"\(next.workItems[idx].title)\""
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
+    }
+
+    func discardRunnerTask(_ itemID: UUID, requeue: Bool) {
+        guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
+        if let record = state.runRecords[itemID] {
+            GitWorktreeManager().removeWorktree(
+                repoPath: record.repoPath, worktreePath: record.worktreePath, deleteBranch: record.branchName)
+            var discarded = record
+            discarded.outcome = .discarded
+            state.runRecords[itemID] = discarded
+        }
+        state.workItems[idx].status = requeue ? .queuedForNightShift : .backlog
+        autoDistributeNightShift()
+        lastStatusMessage = requeue ? "Discarded worktree & requeued task" : "Discarded worktree & returned to backlog"
     }
 
     // MARK: - Night Shift Distribution

@@ -47,6 +47,8 @@ public struct HubState: Codable, Hashable, Sendable {
     public var nightShift: NightShiftPlan
     /// Latest scan report keyed by `Project.id`.
     public var scanReports: [UUID: ProjectScanReport]
+    /// Latest Night Shift execution record keyed by `WorkItem.id`.
+    public var runRecords: [UUID: NightShiftRunRecord]
 
     public init(
         schemaVersion: Int = 3,
@@ -54,7 +56,8 @@ public struct HubState: Codable, Hashable, Sendable {
         projects: [Project],
         workItems: [WorkItem],
         nightShift: NightShiftPlan = NightShiftPlan(),
-        scanReports: [UUID: ProjectScanReport] = [:]
+        scanReports: [UUID: ProjectScanReport] = [:],
+        runRecords: [UUID: NightShiftRunRecord] = [:]
     ) {
         self.schemaVersion = schemaVersion
         self.providers = providers
@@ -62,6 +65,7 @@ public struct HubState: Codable, Hashable, Sendable {
         self.workItems = workItems
         self.nightShift = nightShift
         self.scanReports = scanReports
+        self.runRecords = runRecords
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -72,6 +76,7 @@ public struct HubState: Codable, Hashable, Sendable {
         case workItems
         case nightShift
         case scanReports
+        case runRecords
     }
 
     public init(from decoder: any Decoder) throws {
@@ -82,6 +87,7 @@ public struct HubState: Codable, Hashable, Sendable {
         self.workItems = try container.decode([WorkItem].self, forKey: .workItems)
         self.nightShift = try container.decodeIfPresent(NightShiftPlan.self, forKey: .nightShift) ?? NightShiftPlan()
         self.scanReports = try container.decodeIfPresent([UUID: ProjectScanReport].self, forKey: .scanReports) ?? [:]
+        self.runRecords = try container.decodeIfPresent([UUID: NightShiftRunRecord].self, forKey: .runRecords) ?? [:]
         guard (1...3).contains(schemaVersion), Set(workItems.map(\.id)).count == workItems.count,
               Set(projects.map(\.id)).count == projects.count else { throw AgentError("Unsupported or invalid workspace.") }
         if schemaVersion < 3 {
