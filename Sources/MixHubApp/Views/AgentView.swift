@@ -75,7 +75,14 @@ struct AgentView: View {
                     if chat.messages.isEmpty { welcome }
                     ForEach(chat.messages) { line in
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(line.author).font(.caption.bold()).foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                if !line.fromUser {
+                                    Image(systemName: line.author == "MixHub" ? "sparkles" : chat.kind.symbolName)
+                                        .font(.caption)
+                                        .foregroundStyle(line.author == "MixHub" ? Color.accentColor : chat.kind.accentColor)
+                                }
+                                Text(line.author).font(.caption.bold()).foregroundStyle(.secondary)
+                            }
                             formattedMessage(line.text).textSelection(.enabled)
                                 .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                             if !line.fromUser && line.author != "MixHub" {
@@ -96,14 +103,30 @@ struct AgentView: View {
                     if chat.running {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             let elapsed = chat.startedAt.map { max(0, Int(context.date.timeIntervalSince($0))) } ?? 0
-                            HStack(spacing: 10) {
-                                ProgressView().controlSize(.small)
-                                Text("Working with \(chat.kind.defaultName)… \(elapsed)s")
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Button("Stop", role: .cancel) { chat.stop() }
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: chat.kind.symbolName)
+                                        .font(.caption)
+                                        .foregroundStyle(chat.kind.accentColor)
+                                    Text(chat.kind.defaultName)
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.secondary)
+                                }
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text("Thinking…")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                    Text("\(elapsed)s")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -171,29 +194,55 @@ struct AgentView: View {
                     chat.folder = store.pickLocalFolder() ?? chat.folder
                 } label: {
                     Image(systemName: "folder.badge.plus")
-                }.help("Choose a project folder for this request")
-                TextField("Ask MixHub…", text: $model.prompt, axis: .vertical)
-                    .textFieldStyle(.plain).lineLimit(1...5).focused($composing)
-                    .onSubmit { if installed { send() } }
-                    .padding(.vertical, 5)
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill").font(.title)
                 }
-                .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.plain).foregroundStyle(Color.accentColor)
-                .help("Send (⌘ Return)")
-                .disabled(!installed || chat.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help("Choose a project folder for this request")
+                .disabled(chat.running)
+
+                TextField(chat.running ? "Waiting for \(chat.kind.defaultName)…" : "Ask MixHub…", text: $model.prompt, axis: .vertical)
+                    .textFieldStyle(.plain).lineLimit(1...5).focused($composing)
+                    .onSubmit { if installed && !chat.running { send() } }
+                    .padding(.vertical, 5)
+                    .disabled(chat.running)
+
+                if chat.running {
+                    Button {
+                        chat.stop()
+                    } label: {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.title)
+                            .symbolRenderingMode(.hierarchical)
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.red)
+                    .help("Stop generating (Esc)")
+                } else {
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.title)
+                    }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
+                    .help("Send (⌘ Return)")
+                    .disabled(!installed || chat.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
             .padding(12)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.quaternary))
-            .disabled(chat.running)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(chat.running ? Color.accentColor.opacity(0.35) : Color.secondary.opacity(0.22))
+            )
             Text(
                 "Uses your \(chat.kind.defaultName) CLI quota. Prompts, recent chat and requested workspace data including scan findings may be sent to the provider. Switching clients clears chat."
             )
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(20)
+        .frame(maxWidth: 790)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity)
     }
 
     private func formattedMessage(_ text: String) -> Text {
