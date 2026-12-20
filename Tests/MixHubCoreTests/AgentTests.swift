@@ -20,7 +20,11 @@ struct AgentTests {
         }
         let hello = try request("initialize", ["protocolVersion": "2025-06-18"])
         #expect(hello["protocolVersion"] as? String == "2025-06-18")
-        #expect(try request("tools/list")["tools"] as? [[String: Any]] != nil)
+        let tools = try #require(request("tools/list")["tools"] as? [[String: Any]])
+        let workspaceTool = try #require(tools.first { ($0["name"] as? String) == "workspace" })
+        let annotations = try #require(workspaceTool["annotations"] as? [String: Any])
+        #expect(annotations["readOnlyHint"] as? Bool == true)
+        #expect(annotations["openWorldHint"] as? Bool == false)
         #expect(server.respond(Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8)) == nil)
         let read = try request("tools/call", ["name": "workspace", "arguments": ["section": "projects"]])
         #expect(read["isError"] as? Bool == false)
@@ -232,6 +236,9 @@ extension AgentTests {
         let codexGPT = try LocalAgentClient.arguments(kind: .codex, modelFlag: "gpt-5", server: server, directory: dir)
         let codexIdx = try #require(codexGPT.firstIndex(of: "--model"))
         #expect(codexGPT[codexIdx + 1] == "gpt-5")
+        let mcpConfigArg = try #require(codexGPT.first { $0.hasPrefix("mcp_servers.mixhub=") })
+        #expect(mcpConfigArg.contains("workspace={approval_mode=\"approve\"}"))
+        #expect(mcpConfigArg.contains("item={approval_mode=\"approve\"}"))
     }
 
     @Test func cliErrorIncludesSanitizedReasonWithoutLeakingPaths() async throws {

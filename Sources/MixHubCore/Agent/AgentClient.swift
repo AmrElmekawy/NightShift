@@ -81,11 +81,14 @@ public struct LocalAgentClient: AgentClient {
             encoder.outputFormatting = [.withoutEscapingSlashes]
             let command = String(decoding: try encoder.encode(server.path), as: UTF8.self)
             let args = String(decoding: try encoder.encode(serverArgs), as: UTF8.self)
+            let toolsApproval = AgentTool.catalog
+                .map { "\($0.name)={approval_mode=\"approve\"}" }
+                .joined(separator: ",")
             return [
                 "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
                 "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps", "--disable", "plugins",
                 "--disable", "hooks", "--disable", "multi_agent", "-c", "web_search=\"disabled\"",
-                "-c", "mcp_servers.mixhub={command=\(command),args=\(args),required=true}",
+                "-c", "mcp_servers.mixhub={command=\(command),args=\(args),required=true,tools={\(toolsApproval)}}",
             ] + modelArgs + [
                 "-o", directory.appendingPathComponent("answer").path, "-",
             ]

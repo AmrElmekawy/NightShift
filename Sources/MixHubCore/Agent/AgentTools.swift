@@ -52,8 +52,15 @@ struct AgentTool {
     }
 
     var schema: [String: Any] {
-        [
+        let isReadOnly = (name == "workspace")
+        let isDestructive = (name == "reset")
+        return [
             "name": name, "description": description,
+            "annotations": [
+                "readOnlyHint": isReadOnly,
+                "destructiveHint": isDestructive,
+                "openWorldHint": false,
+            ] as [String: Any],
             "inputSchema": [
                 "type": "object", "properties": fields.mapValues(\.schema),
                 "required": required, "additionalProperties": false,

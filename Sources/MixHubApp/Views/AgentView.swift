@@ -57,6 +57,9 @@ struct AgentView: View {
                 composer
             }
         }
+        // The split view probes its minimum size at zero width. Give wrapping text
+        // a usable width during that pass so it cannot force the whole window offscreen.
+        .frame(minWidth: 540, maxWidth: .infinity)
         .confirmationDialog("Apply destructive workspace changes?", isPresented: $confirm) {
             Button("Apply all changes", role: .destructive) { chat.resolve(store, apply: true) }
             Button("Cancel", role: .cancel) {}
@@ -73,7 +76,7 @@ struct AgentView: View {
                     ForEach(chat.messages) { line in
                         VStack(alignment: .leading, spacing: 7) {
                             Text(line.author).font(.caption.bold()).foregroundStyle(.secondary)
-                            Text(verbatim: line.text).textSelection(.enabled)
+                            formattedMessage(line.text).textSelection(.enabled)
                                 .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                             if !line.fromUser && line.author != "MixHub" {
                                 Label(
@@ -191,6 +194,16 @@ struct AgentView: View {
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
+    }
+
+    private func formattedMessage(_ text: String) -> Text {
+        if let attributed = try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            return Text(attributed)
+        }
+        return Text(verbatim: text)
     }
 
     private func send() {
