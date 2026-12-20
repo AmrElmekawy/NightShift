@@ -1,0 +1,160 @@
+import MixHubCore
+import SwiftUI
+
+struct SubscriptionsView: View {
+    @Environment(HubStore.self) private var store
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("AI Subscriptions & Free Models")
+                            .font(.largeTitle.bold())
+                        Text("Tune safety reserves, supported tiers, and simulate quota or cooldown states to test automatic failover.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        store.refreshLocalCLIs()
+                    } label: {
+                        Label("Scan Local CLIs", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                ForEach(store.state.providers) { provider in
+                    SubscriptionDetailCard(provider: provider)
+                }
+            }
+            .padding(24)
+        }
+    }
+}
+
+private struct SubscriptionDetailCard: View {
+    @Environment(HubStore.self) private var store
+    let provider: AIProvider
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center) {
+                Image(systemName: provider.kind.symbolName)
+                    .font(.title2)
+                    .foregroundStyle(provider.kind.accentColor)
+                    .frame(width: 30)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(provider.displayName)
+                            .font(.title3.bold())
+                        Text(provider.planLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        UrgencyPill(urgency: provider.wasteUrgency())
+                    }
+
+                    if let cliPath = provider.detectedCLIPath {
+                        Label("Detected CLI: \(cliPath)", systemImage: "checkmark.circle.fill")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.green)
+                    } else {
+                        Label("CLI '\(provider.kind.defaultExecutableName)' not found on PATH yet", systemImage: "minus.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    store.toggleSimulatedCooldown(provider.id)
+                } label: {
+                    Text(provider.quota.isCoolingDown() ? "Clear Cooldown" : "Test Cooldown")
+                }
+                .buttonStyle(.bordered)
+                .tint(provider.quota.isCoolingDown() ? .red : .secondary)
+
+                Toggle(
+                    "Enabled",
+                    isOn: Binding(
+                        get: { provider.isEnabled },
+                        set: { store.toggleProviderEnabled(provider.id, enabled: $0) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .labelsHidden()
+            }
+
+            QuotaGaugeBar(provider: provider)
+
+            if !provider.quota.isUnlimited {
+                HStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Remaining Quota: \(provider.quota.remainingPercent)% (\(ResetFormatter.string(for: provider.quota)))")
+                            .font(.caption.monospacedDigit())
+                        Slider(
+                            value: Binding(
+                                get: { Double(provider.quota.remainingPercent) },
+                                set: { store.updateProviderRemaining(provider.id, percent: Int($0)) }
+                            ),
+                            in: 0...100,
+                            step: 1
+                        ) { editing in
+                            if !editing { store.autoDistributeNightShift() }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Safety Reserve Floor: \(provider.safetyReservePercent)% (Spendable: \(provider.quota.spendablePercent(safetyReservePercent: provider.safetyReservePercent))%)")
+                            .font(.caption.monospacedDigit())
+                        Slider(
+                            value: Binding(
+                                get: { Double(provider.safetyReservePercent) },
+                                set: { store.updateProviderReserve(provider.id, percent: Int($0)) }
+                            ),
+                            in: 0...80,
+                            step: 5
+                        ) { editing in
+                            if !editing { store.autoDistributeNightShift() }
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                Text("Allowed Model Tiers:")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+
+                ForEach(ModelTier.allCases) { tier in
+                    let active = provider.supports(tier)
+                    Button {
+                        store.toggleProviderTier(provider.id, tier: tier)
+                        store.autoDistributeNightShift()
+                    } label: {
+                        Text(tier.label)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(
+                                active ? tier.tintColor.opacity(0.22) : Color.secondary.opacity(0.1),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(active ? tier.tintColor : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
+
+                Text("Telemetry: \(provider.quota.source.label)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+    }
+}

@@ -1,0 +1,307 @@
+import MixHubCore
+import SwiftUI
+
+struct DashboardOverviewView: View {
+    @Environment(HubStore.self) private var store
+    @State private var quickIdeaTitle: String = ""
+    @State private var quickIdeaTier: ModelTier = .mid
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                headerSection
+                aiQuotaGridSection
+                tonightQueueSection
+                HStack(alignment: .top, spacing: 18) {
+                    recentProjectsSection
+                    pendingIdeasSection
+                }
+            }
+            .padding(24)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var headerSection: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("MixHub Mission Control")
+                    .font(.largeTitle.bold())
+                Text("Turn expiring AI quotas into completed work while you sleep.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            HStack(spacing: 10) {
+                Button {
+                    store.autoDistributeNightShift()
+                } label: {
+                    Label("Auto-Distribute Models", systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    store.selectedSection = .nightShift
+                } label: {
+                    Label("Night Shift (\(store.queuedItems.count))", systemImage: "moon.stars.fill")
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private var aiQuotaGridSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("AI Subscriptions & Fuel Gauges", systemImage: "cpu")
+                    .font(.headline)
+                Spacer()
+                Button("Manage Subscriptions") {
+                    store.selectedSection = .subscriptions
+                }
+                .buttonStyle(.link)
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
+                ForEach(store.state.providers) { provider in
+                    ProviderSummaryCard(provider: provider)
+                }
+            }
+        }
+    }
+
+    private var tonightQueueSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Tonight's Night Shift Plan", systemImage: "moon.stars.fill")
+                    .font(.headline)
+                if let urgent = store.urgentProviders.first {
+                    Text("• \(urgent.displayName) \(ResetFormatter.string(for: urgent.quota))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+                Spacer()
+                Text("Starts \(store.state.nightShift.formattedStartTime) • Budget cap \(store.state.nightShift.maxSessionBudgetPercent)%")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if store.queuedItems.isEmpty {
+                ContentUnavailableView(
+                    "No tasks queued for tonight",
+                    systemImage: "moon.zzz",
+                    description: Text("Add tasks or ideas and toggle them into tonight's queue.")
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(store.queuedItems) { item in
+                        HStack(spacing: 12) {
+                            Text("P\(item.priority)")
+                                .font(.caption.monospacedDigit().weight(.bold))
+                                .frame(width: 26, height: 22)
+                                .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.title)
+                                    .font(.body.weight(.medium))
+                                    .lineLimit(1)
+                                if let reason = item.routingReason {
+                                    Text(reason)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            Spacer()
+
+                            TierBadge(tier: item.tier)
+
+                            if let assigned = store.provider(for: item.assignedProviderID) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: assigned.kind.symbolName)
+                                        .foregroundStyle(assigned.kind.accentColor)
+                                    Text(assigned.displayName)
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(assigned.kind.accentColor.opacity(0.12), in: Capsule())
+                            } else {
+                                Text("Unassigned")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.red.opacity(0.12), in: Capsule())
+                            }
+                        }
+                        .padding(12)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+        }
+    }
+
+    private var recentProjectsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Recent Projects", systemImage: "folder")
+                    .font(.headline)
+                Spacer()
+                Button("View All") {
+                    store.selectedSection = .projects
+                }
+                .buttonStyle(.link)
+            }
+
+            VStack(spacing: 8) {
+                ForEach(store.activeProjects.prefix(4)) { project in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(project.name)
+                                .font(.subheadline.weight(.semibold))
+                            Text(project.summary.isEmpty ? "No description" : project.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        SourceBadge(source: project.source)
+                        TierBadge(tier: project.defaultTier)
+                    }
+                    .padding(10)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var pendingIdeasSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Pending Ideas", systemImage: "lightbulb")
+                    .font(.headline)
+                Spacer()
+                Button("All Tasks & Ideas") {
+                    store.selectedSection = .tasksAndIdeas
+                }
+                .buttonStyle(.link)
+            }
+
+            HStack(spacing: 8) {
+                TextField("Capture a quick idea before you forget…", text: $quickIdeaTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(captureQuickIdea)
+
+                Picker("Tier", selection: $quickIdeaTier) {
+                    ForEach(ModelTier.allCases) { tier in
+                        Text(tier.label).tag(tier)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 78)
+
+                Button("Add", action: captureQuickIdea)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(quickIdeaTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            VStack(spacing: 8) {
+                ForEach(store.pendingIdeas.prefix(4)) { idea in
+                    HStack {
+                        Image(systemName: "lightbulb.fill")
+                            .foregroundStyle(.yellow)
+                        Text(idea.title)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                        Spacer()
+                        TierBadge(tier: idea.tier)
+                        Button {
+                            store.toggleNightShiftQueue(idea.id)
+                        } label: {
+                            Image(systemName: idea.status == .queuedForNightShift ? "moon.stars.fill" : "moon.stars")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Queue for tonight's Night Shift")
+                    }
+                    .padding(10)
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func captureQuickIdea() {
+        guard !quickIdeaTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        store.addWorkItem(
+            title: quickIdeaTitle,
+            kind: .idea,
+            source: .local,
+            tier: quickIdeaTier,
+            queueForNightShift: false
+        )
+        quickIdeaTitle = ""
+    }
+}
+
+private struct ProviderSummaryCard: View {
+    let provider: AIProvider
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: provider.kind.symbolName)
+                    .foregroundStyle(provider.kind.accentColor)
+                Text(provider.displayName)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer()
+                UrgencyPill(urgency: provider.wasteUrgency())
+            }
+
+            QuotaGaugeBar(provider: provider)
+
+            HStack {
+                if provider.quota.isUnlimited {
+                    Text("Unlimited Free")
+                        .font(.caption.weight(.semibold))
+                } else {
+                    Text("\(provider.quota.remainingPercent)% left")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                    Text("(reserve \(provider.safetyReservePercent)%)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(ResetFormatter.string(for: provider.quota))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 4) {
+                ForEach(provider.supportedTiers) { tier in
+                    TierBadge(tier: tier)
+                }
+                Spacer()
+                if provider.quota.isCoolingDown() {
+                    Text("COOLDOWN")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.red)
+                } else if provider.isCLIInstalled {
+                    Label("CLI", systemImage: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.green)
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .opacity(provider.isEnabled ? 1.0 : 0.55)
+    }
+}
