@@ -30,6 +30,10 @@ let package = Package(
             ]
         ),
         .testTarget(
+            name: "MixHubAppTests",
+            dependencies: ["MixHubApp", "MixHubCore"]
+        ),
+        .testTarget(
             name: "MixHubCoreTests",
             dependencies: ["MixHubCore"],
             path: "Tests/MixHubCoreTests"

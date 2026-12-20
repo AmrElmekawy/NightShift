@@ -27,6 +27,7 @@ struct ProjectDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 headerCard
+                Button("Project reports") { store.showReports(project: project.id) }
                 scanReportSection
                 projectTasksSection
             }
@@ -576,6 +577,7 @@ private struct ProjectTaskCheckboxRow: View {
                 }
             }
             .buttonStyle(.plain)
+            .disabled(!item.status.actionable)
             .help(isQueued ? "Remove from Night Shift" : "Mark for Night Shift")
 
             VStack(alignment: .leading, spacing: 3) {
@@ -606,6 +608,7 @@ private struct ProjectTaskCheckboxRow: View {
 
             Spacer()
 
+            WorkItemActions(item: item)
             if isQueued, let assigned = store.provider(for: item.assignedProviderID) {
                 let badgeText = item.assignedModelName ?? assigned.displayName
                 Label(badgeText, systemImage: assigned.kind.symbolName)

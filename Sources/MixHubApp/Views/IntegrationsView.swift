@@ -11,6 +11,7 @@ private struct IntegrationRoadmapItem: Identifiable {
 }
 
 struct IntegrationsView: View {
+    @State private var confirmReset = false
     @Environment(HubStore.self) private var store
 
     private let roadmap: [IntegrationRoadmapItem] = [
@@ -69,7 +70,10 @@ struct IntegrationsView: View {
                     }
                     Spacer()
                     Button("Reset Starter Data") {
-                        store.resetToStarterData()
+                        confirmReset = true
+                    }
+                    .confirmationDialog("Replace projects, tasks, questions and all activity history with sample data?", isPresented: $confirmReset, titleVisibility: .visible) {
+                        Button("Reset workspace", role: .destructive) { store.resetToStarterData() }
                     }
                     .buttonStyle(.bordered)
                 }

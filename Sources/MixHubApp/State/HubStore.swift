@@ -10,6 +10,7 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
     case projects
     case tasksAndIdeas
     case nightShift
+    case reports
     case subscriptions
     case integrations
 
@@ -22,6 +23,7 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
         case .projects: "Projects"
         case .tasksAndIdeas: "Tasks & Ideas"
         case .nightShift: "Night Shift"
+        case .reports: "Reports"
         case .subscriptions: "AI Subscriptions"
         case .integrations: "Integrations"
         }
@@ -34,6 +36,7 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
         case .projects: "folder.badge.gearshape"
         case .tasksAndIdeas: "checklist"
         case .nightShift: "moon.stars.fill"
+        case .reports: "chart.bar.doc.horizontal"
         case .subscriptions: "cpu"
         case .integrations: "puzzlepiece.extension"
         }
@@ -46,9 +49,14 @@ enum HubSection: String, CaseIterable, Identifiable, Hashable {
 final class HubStore {
     let chat = AgentChat()
     var selectedSection: HubSection = .overview
+    var focusedTaskID: UUID?
     var selectedProjectID: UUID?
     var scanningProjectIDs: Set<UUID> = []
-    var state: HubState
+    let reports: ReportStore
+    private(set) var state: HubState
+    @ObservationIgnored private var committed: HubState
+    private(set) var loadError: String?
+    var saveError: String?
     var lastStatusMessage: String?
     var lastReviewerMap: [UUID: UUID] = [:]
     var lastReviewerModelMap: [UUID: String] = [:]
@@ -60,6 +68,7 @@ final class HubStore {
 
     init(
         repository: any StateRepository = JSONStateRepository(),
+        activityRepository: (any AgentActivityRepository)? = nil,
         engine: HubWorkspaceEngine = HubWorkspaceEngine(),
         detector: LocalEnvironmentDetector = LocalEnvironmentDetector(),
         analyzer: any ProjectAnalyzer = LocalProjectScanner()
@@ -70,26 +79,52 @@ final class HubStore {
         self.analyzer = analyzer
 
         let detected = detector.detectAll()
-        if let saved = try? repository.load() {
-            var hydrated = saved
-            for idx in hydrated.providers.indices {
-                hydrated.providers[idx].detectedCLIPath = detected[hydrated.providers[idx].kind]
+        self.reports = ReportStore(repository: activityRepository ?? (repository as? JSONStateRepository).map { JSONAgentActivityRepository(workspace: $0.fileURL) })
+        var initial: HubState
+        do {
+            if let saved = try repository.load() {
+                initial = saved
+                for idx in initial.providers.indices {
+                    initial.providers[idx].detectedCLIPath = detected[initial.providers[idx].kind]
+                }
+            } else {
+                initial = SeedData.makeStarterState(detectedCLIs: detected)
+                try repository.save(initial)
             }
-            self.state = hydrated
-        } else {
-            let starter = SeedData.makeStarterState(detectedCLIs: detected)
-            self.state = starter
-            try? repository.save(starter)
+        } catch {
+            initial = HubState(providers: [], projects: [], workItems: [])
+            loadError = "Workspace unavailable. Restore state.json or check its permissions, then reopen MixHub. No changes were saved."
         }
-        self.selectedProjectID = self.state.projects.first?.id
+        self.state = initial
+        self.committed = initial
+        self.selectedProjectID = initial.projects.first?.id
+        if loadError == nil { reports.load(initial.history.generation) }
+        chat.reports = reports
+    }
+
+    func retryLoad() {
+        guard loadError != nil else { return }
+        do {
+            guard let restored = try repository.load() else { throw AgentError("Restore state.json and retry.") }
+            state = restored
+            committed = restored
+            selectedProjectID = restored.projects.first?.id
+            reports.load(restored.history.generation)
+            loadError = nil
+            saveError = nil
+        } catch { loadError = "Workspace unavailable. Restore state.json and retry. " + error.localizedDescription }
     }
 
     // MARK: - Agent
 
     func applyAgentProposal(_ proposal: AgentProposal) throws {
         guard scanningProjectIDs.isEmpty else { throw AgentError("Wait for project scans to finish.") }
-        try proposal.commit(current: state, repository: repository)
-        state = proposal.session.state
+        if let loadError { throw AgentError(loadError) }
+        let next = try proposal.commit(current: state, repository: repository)
+        if state.history.generation != next.history.generation { reports.replaced(by: next.history.generation) }
+        state = next
+        committed = next
+        saveError = nil
         lastReviewerMap = proposal.session.reviewers
         lastReviewerModelMap = proposal.session.reviewerModels
         if project(for: selectedProjectID) == nil { selectedProjectID = state.projects.first?.id }
@@ -194,7 +229,7 @@ final class HubStore {
         ) {
             selectedProjectID = added.id
             persist("Added project \"\(added.name)\"")
-            if added.localPath != nil {
+            if saveError == nil, added.localPath != nil {
                 scanProject(added.id)
             }
         }
@@ -229,6 +264,7 @@ final class HubStore {
         scanningProjectIDs.insert(projectID)
         lastStatusMessage = "Scanning \"\(project.name)\"…"
         let analyzer = self.analyzer
+        let generation = state.history.generation
 
         Task { [weak self] in
             let report = await Task.detached(priority: .userInitiated) {
@@ -237,6 +273,7 @@ final class HubStore {
 
             guard let self else { return }
             self.scanningProjectIDs.remove(projectID)
+            guard self.state.history.generation == generation, self.project(for: projectID) != nil else { return }
             self.engine.storeScanReport(report, in: &self.state)
             if let error = report.errorMessage {
                 self.persist("Scan note for \"\(project.name)\": \(error)")
@@ -275,10 +312,13 @@ final class HubStore {
 
     func deleteProject(_ projectID: UUID) {
         engine.deleteProject(in: &state, projectID: projectID)
+        let result = engine.distributeNightShift(in: &state)
+        guard persist("Removed project") else { return }
+        lastReviewerMap = result.reviewerMap
+        lastReviewerModelMap = result.reviewerModelMap
         if selectedProjectID == projectID {
             selectedProjectID = state.projects.first?.id
         }
-        persist("Removed project")
     }
 
     func pickLocalFolder() -> String? {
@@ -339,7 +379,7 @@ final class HubStore {
 
     func updateWorkItemStatus(_ itemID: UUID, status: WorkItemStatus) {
         engine.updateWorkItemStatus(in: &state, itemID: itemID, status: status)
-        persist()
+        autoDistributeNightShift()
     }
 
     func updateWorkItemPriority(_ itemID: UUID, priority: Int) {
@@ -353,7 +393,7 @@ final class HubStore {
 
     func deleteWorkItem(_ itemID: UUID) {
         engine.deleteWorkItem(in: &state, itemID: itemID)
-        persist()
+        autoDistributeNightShift()
     }
 
     // MARK: - AI Subscriptions
@@ -432,9 +472,10 @@ final class HubStore {
 
     func autoDistributeNightShift() {
         let result = engine.distributeNightShift(in: &state)
-        lastReviewerMap = result.reviewerMap
-        lastReviewerModelMap = result.reviewerModelMap
-        persist("Distributed \(result.assignedCount)/\(result.totalCount) queued tasks across subscriptions")
+        if persist("Distributed \(result.assignedCount)/\(result.totalCount) queued tasks across subscriptions") {
+            lastReviewerMap = result.reviewerMap
+            lastReviewerModelMap = result.reviewerModelMap
+        }
     }
 
     func updateNightShiftPlan(_ mutate: (inout NightShiftPlan) -> Void) {
@@ -444,14 +485,87 @@ final class HubStore {
 
     func resetToStarterData() {
         let detected = detector.detectAll()
-        state = SeedData.makeStarterState(detectedCLIs: detected)
-        persist("Reset workspace to sample starter data")
+        replace(SeedData.makeStarterState(detectedCLIs: detected))
     }
 
-    private func persist(_ message: String? = nil) {
-        if let message {
-            lastStatusMessage = message
+    func clearHistory() {
+        guard reports.warning == nil else { saveError = "Recover Agent history before clearing."; return }
+        var next = state
+        var history = ReportHistory()
+        history.questions = state.history.open
+        // Transfer open standalone stops into the atomic workspace replacement.
+        history.events = ReportService.rows(state.history.events + reports.standalone).filter {
+            $0.resolution == "open" && [.inputRequested,.usageStopped,.planningHeld].contains($0.event.outcome)
+        }.map(\.event)
+        next.history = history
+        replace(next)
+    }
+
+    private func replace(_ next: HubState) {
+        guard loadError == nil else { return }
+        do {
+            try repository.save(next)
+            state = next
+            committed = next
+            selectedProjectID = next.projects.first?.id
+            lastReviewerMap = [:]
+            lastReviewerModelMap = [:]
+            reports.replaced(by: next.history.generation)
+            saveError = nil
+            lastStatusMessage = "Workspace updated"
+        } catch { saveError = "Could not replace the workspace. Check disk space and try again." }
+    }
+
+    func showReports(project: UUID? = nil, attention: Bool = false, event: UUID? = nil) {
+        reports.showingAttention = attention
+        if let project {
+            reports.history = ReportQuery()
+            reports.history.filters[.projectIDs] = [project.uuidString]
         }
-        try? repository.save(state)
+        reports.focusedEvent = event
+        selectedSection = .reports
+    }
+
+    @discardableResult func perform(_ command: ReportCommand, revision: UUID? = nil) -> Bool {
+        do {
+            if let loadError { throw AgentError(loadError) }
+            if let revision, revision != state.history.revision { throw AgentError("Workspace changed. Close this form and reopen it.") }
+            let now = Date()
+            var next = state
+            try ActivityRecorder.apply(command, to: &next, standalone: reports.standalone, now: now)
+            let routing = engine.distributeNightShift(in: &next, now: now)
+            var note: String?
+            if case .complete(_, let value) = command { note = value }
+            try ActivityRecorder.record(from: state, to: &next, now: now, result: note)
+            try repository.save(next)
+            committed = next
+            state = next
+            lastReviewerMap = routing.reviewerMap
+            lastReviewerModelMap = routing.reviewerModelMap
+            saveError = nil
+            lastStatusMessage = "Saved locally"
+            return true
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult private func persist(_ message: String? = nil) -> Bool {
+        var next = state
+        state = committed
+        do {
+            if let loadError { throw AgentError(loadError) }
+            try ActivityRecorder.record(from: committed, to: &next)
+            try repository.save(next)
+            state = next
+            committed = next
+            saveError = nil
+            if let message { lastStatusMessage = message }
+            return true
+        } catch {
+            saveError = "Could not save changes. \(error.localizedDescription)"
+            return false
+        }
     }
 }

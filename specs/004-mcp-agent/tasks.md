@@ -23,5 +23,7 @@
 ## Phase 6 — Polish
 - [x] T011 Verify swift build, swift test, stdio and document usage in README.md
 
+- [x] T012 [US1] Fix the blank split view after selecting Agent in Sources/MixHubApp/Views/AgentView.swift. Check minimum sizing in Tests/MixHubAppTests/AgentLayoutTests.swift and verify Overview → Agent → Overview → Agent with an unsent prompt on macOS.
+
 ## Dependencies and implementation strategy
 Start with isolated state and the read-only MVP. Add work management, then routing. Per story, transport, scanner and routing tests can each run in parallel with their corresponding UI work. Verify all three together before handoff.

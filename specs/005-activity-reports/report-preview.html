@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MixHub · Activity report preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192e41;background:#f5f7fa;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{width:min(1120px,94%);margin:36px auto 70px}
+header,nav,.top,.controls,.pair,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.top{justify-content:space-between}
+header{font-weight:650;color:#345269}header span{font-size:12px;letter-spacing:1.4px;text-transform:uppercase}header b{background:#17394e;color:white;border-radius:9px;padding:6px 12px;margin-right:10px}
+h1{font-size:36px;letter-spacing:-1.2px;margin:22px 0 0}h2{font-size:19px;margin:0}p{margin:6px 0 15px;color:#536a7d}button,input,select,textarea{font:inherit;color:inherit;background:white;border:1px solid #cad5df;border-radius:8px;padding:8px 12px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover,summary:hover{background:#eef5fa}button:focus-visible,summary:focus-visible{outline:3px solid #2691c9}button[aria-pressed=true],.primary{color:white;background:#125b74;border-color:#125b74}.primary:hover{background:#0b4562}nav{margin:24px 0 18px;border-bottom:1px solid #d5e0e8;gap:20px}
+nav button{background:transparent!important;color:#617082!important;border:0;border-radius:0;border-bottom:3px solid transparent;padding:10px 0;font-weight:650}nav button[aria-pressed=true]{border-color:#107160;color:#075e55!important}#badge{background:#fbe3bc;color:#7c4b00;padding:2px 8px;border-radius:14px}
+.controls{align-items:end;margin:12px 0}.controls label{display:grid;gap:4px;color:#476073;font-size:13px;font-weight:550}.controls input,.controls select{color:#192e41;font-size:14px;font-weight:450}#q{width:173px}#range{font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:22px 0}.cards button{display:grid;gap:4px;text-align:left;background:white;color:inherit;border:1px solid #dde4ed;border-radius:13px;padding:18px;box-shadow:0 2px 5px #15355005}.cards button[aria-pressed=true]{border-color:#0d7391;box-shadow:0 0 0 2px #0d7391 inset;background:#effaff}.cards button strong{font-size:32px;line-height:1.1;font-variant-numeric:tabular-nums}.cards button:hover{border-color:#6a8eaa}.cards small,small{font-size:13px;color:#537084}.panel{border:1px solid #dbe4eb;border-radius:14px;background:white;overflow:hidden}.panel .top{padding:17px 20px}summary{display:grid;grid-template-columns:126px minmax(150px,1fr) 167px 148px 20px;align-items:center;gap:18px;padding:15px 20px;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'＋';font-weight:bold;color:#487087}details[open] summary:after{content:'−'}details{border-top:1px solid #e8edf2}summary small,summary b{display:block}summary b{font-weight:600}summary time{font-size:14px;color:#405c70}.tag{padding:4px 10px;width:fit-content;font-size:13px;font-weight:600;border-radius:6px;background:#ebf0f6;color:#475875}.done{background:#def4ea;color:#08674c}.stop{background:#ffe7e4;color:#ac3021}.ask{background:#fff0ce;color:#855100}.answer{background:#e6edff;color:#324fb2}.detail{padding:2px 20px 18px;background:#f6fafc}article{padding:22px;border-top:1px solid #e0e8ee}article h2{margin:8px 0}textarea{width:100%;resize:vertical}footer{margin-top:20px;color:#607589;font-size:13px}#notice{color:#08674c;font-weight:600}button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}@media(max-width:780px){summary{grid-template-columns:1fr 1fr;gap:8px}summary:after{display:none}.cards{gap:7px}.cards button{padding:10px;font-size:13px}.cards small{display:none}h1{font-size:29px}main{margin-top:18px}}
+</style>
+<main>
+<header><div><b>MixHub</b> Reports</div><span>Design preview · Sample data</span></header>
+<h1>Activity report</h1>
+<p>Sample workspace on 20 December 2026 · Cairo time</p>
+<nav><button id="history" aria-pressed="true">History</button><button id="attention" aria-pressed="false">Needs attention <span id="badge"></span></button></nav>
+<section id="historyPage">
+<div class="controls">
+<label>Period<select id="period"><option value="7">Last 7 days</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="30">Last 30 days</option><option value="week">This week</option><option value="all">All recorded dates</option><option value="custom">Custom dates</option></select></label>
+<label>Project<select id="project"><option value="">All projects</option><option>Store</option><option>Delivery</option><option>Unlinked</option></select></label>
+<label>Outcome<select id="outcome"><option value="">All outcomes</option><option value="done">Completed</option><option value="stop">Usage stopped</option><option value="ask">Input requested</option><option value="answer">Answered</option><option value="hold">Planning hold</option><option value="fail">Failed</option></select></label>
+<label>Provider<select id="provider"><option value="">All providers</option><option>Codex</option><option>Claude Code</option><option>Unknown</option></select></label>
+<label>Search<input id="q" type="search" placeholder="Task or project"></label>
+<button id="reset">Reset filters</button>
+</div>
+<div class="pair" id="dates" hidden><label>From <input type="date" id="from" value="2026-12-19"></label><label>Through <input type="date" id="through" value="2026-12-20"></label></div>
+<div class="cards">
+<button data-filter="done"><span>Tasks completed</span><strong id="done"></strong><small>Distinct tasks</small></button>
+<button data-filter="stop"><span>Usage stops</span><strong id="stop"></strong><small>Provider attempts</small></button>
+<button data-filter="ask"><span>Questions raised</span><strong id="ask"></strong><small>During this period</small></button>
+</div>
+<div class="panel"><div class="top"><h2 id="count" aria-live="polite"></h2><small id="range"></small><button id="sort">Newest first ↓</button></div><div id="rows"></div></div>
+</section>
+<section id="attentionPage" hidden>
+<h2>Waiting for your decision</h2><p>All dates · Oldest first. History filters do not hide open questions.</p>
+<p id="notice" role="status"></p><div class="panel" id="questions"></div>
+</section>
+<footer>Offline prototype. Select a row for details or try answering a sample question. No answers are stored or sent. Reload to restore the sample. The production plan includes more filters, exports and Agent queries.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const labels={done:'Completed',stop:'Usage stopped',ask:'Input requested',answer:'Answered',fail:'Failed',hold:'Planning hold'}
+const records=[
+['Q0','10 11:00','Store','Choose invoice template','ask','Unknown','Which invoice template should we support first?','Waiting for you'],
+['C1','19 09:15','Store','Fix checkout rounding','done','Unknown','Marked done manually. Result note says totals now agree for discounted orders.','Manual'],
+['Q1','19 12:30','Delivery','Set pickup radius','ask','Unknown','Should drivers see pickup requests within 3 km or 5 km?','Waiting for you'],
+['H1','19 21:00','Store','Add search tests','hold','Unknown','The proposed route would cross the safety reserve. No attempt started. Review the plan or wait for more capacity.','Reserve protected'],
+['A1','19 23:40','Delivery','Verify map gestures','stop','Codex','Confirmed usage limit. Two checks had finished. The linked task was completed on 20 Dec at 00:15.','Resolved'],
+['C2','20 00:15','Delivery','Verify map gestures','done','Unknown','The developer marked the map tests complete, resolving the earlier Codex stop.','Manual'],
+['A2','20 08:05','Unlinked','Agent request','stop','Claude Code','Confirmed usage limit. Reset time and last progress are unknown. Verify availability before starting another request.','Open'],
+['F1','20 08:40','Store','Refresh catalog','fail','Codex','The request timed out. Check the connection and try again. No usage limit was confirmed.','Timeout'],
+['C3','20 10:10','Store','Prepare release checklist','done','Claude Code','An approved Claude Code proposal marked the task done. This records the status change only.','Approved agent']
+].map(([id,t,project,title,outcome,provider,detail,status])=>({id,date:'2026-12-'+t.slice(0,2),time:t.slice(3),project,title,outcome,provider,detail,status,task:id==='A1'?'C2':id}))
+const periods={'7':'14','30':'2026-11-21',today:'20',yesterday:'19',week:'19',all:'0001-01-01'}
+let reverse=true,sequence=0
+function bounds(p,from,through){
+ if(p==='custom')return [from,through]
+ const start=periods[p]
+ return [start.length===2?'2026-12-'+start:start,p==='yesterday'?'2026-12-19':'2026-12-20']
+}
+function selectRows(data,a,b,project,outcome,provider,q){
+ return data.filter(r=>a&&b&&r.date>=a&&r.date<=b&&(!project||r.project===project)&&(!outcome||r.outcome===outcome)&&(!provider||r.provider===provider)&&[r.project,r.title,labels[r.outcome],r.id].join(' ').toLowerCase().includes(q.toLowerCase().trim()))
+}
+function metrics(rows){return ['done','stop','ask'].map(k=>new Set(rows.filter(r=>r.outcome===k).map(r=>k==='done'?r.task:r.id)).size)}
+function pending(){return records.filter(r=>r.outcome==='ask'&&r.status==='Waiting for you')}
+function render(){
+ let p=$('period').value
+ $('dates').hidden=p!=='custom'
+ const [a,b]=bounds(p,$('from').value,$('through').value)
+ const list=selectRows(records,a,b,$('project').value,$('outcome').value,$('provider').value,$('q').value)
+ list.sort((x,y)=>(x.date+x.time+x.id).localeCompare(y.date+y.time+y.id)*(reverse?-1:1))
+ const nums=metrics(list)
+ for(const [i,key] of ['done','stop','ask'].entries())$(key).textContent=nums[i]
+ document.querySelectorAll('[data-filter]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.filter===$('outcome').value))
+ $('count').textContent=list.length+(list.length===1?' event':' events')
+ $('range').textContent=p==='all'?'All recorded dates':!a||!b||a>b?'Choose a valid date range':a===b?a:a+' — '+b
+ $('sort').textContent=reverse?'Newest first ↓':'Oldest first ↑'
+ $('rows').innerHTML=list.map(r=>'<details><summary><time>'+r.date.slice(-2)+' Dec · '+r.time+'</time><div><b>'+r.title+'</b><small>'+r.project+'</small></div><span class="tag '+r.outcome+'">'+labels[r.outcome]+'</span><div>'+ (r.provider==='Unknown'?'—':r.provider)+'<small>'+r.status+'</small></div></summary><div class="detail"><p>'+r.detail+'</p><small>Sample event '+r.id+' · '+r.date+' · Cairo time</small></div></details>').join('')||'<article>No matching activity. Try another period or reset the filters.</article>'
+ $('badge').textContent=pending().length
+}
+function showAttention(active){
+ $('historyPage').hidden=active
+ $('attentionPage').hidden=!active
+ $('history').setAttribute('aria-pressed',!active)
+ $('attention').setAttribute('aria-pressed',active)
+ if(!active)return
+ $('questions').innerHTML=pending().map(r=>'<article><small>'+r.project+' · '+r.title+' · Open since '+r.date+'</small><h2>'+r.detail+'</h2><textarea rows="2" aria-label="Sample answer for '+r.title+'" placeholder="Try a sample answer…" id="reply'+r.id+'"></textarea><div class="actions"><button data-id="'+r.id+'" disabled>Save to backlog</button><button class="primary" data-id="'+r.id+'" disabled>Save and queue</button></div></article>').join('')||'<article>All questions answered.</article>'
+ $('questions').querySelectorAll('button').forEach(btn=>{
+  const r=records.find(x=>x.id===btn.dataset.id),box=$('reply'+r.id)
+  box.addEventListener('input',()=>btn.disabled=!box.value.trim())
+  btn.onclick=()=>{
+   if(!box.value.trim()||r.status!=='Waiting for you')return
+   r.status='Answered'
+   const status=btn.classList.contains('primary')?'Queued':'Backlog'
+   records.push({...r,id:'R'+(++sequence),outcome:'answer',date:'2026-12-20',time:'11:0'+sequence,status,detail:'Sample decision recorded. No agent was started.'})
+   $('notice').textContent=r.title+' · '+status+' in this preview.'
+   render();showAttention(true)
+  }
+ })
+}
+$('history').onclick=()=>showAttention(false)
+$('attention').onclick=()=>showAttention(true)
+for(const id of ['period','project','outcome','provider','from','through','q'])$(id).oninput=render
+document.querySelectorAll('[data-filter]').forEach(el=>el.onclick=()=>{$('outcome').value=$('outcome').value===el.dataset.filter?'':el.dataset.filter;render()})
+$('sort').onclick=()=>{reverse=!reverse;render()}
+$('reset').onclick=()=>{for(const id of ['project','outcome','provider','q'])$(id).value='';$('period').value='7';reverse=true;render()}
+render()
+</script>
+</html>

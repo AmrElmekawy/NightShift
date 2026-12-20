@@ -86,6 +86,7 @@ struct NightShiftView: View {
                 Text("Queued Tasks (\(store.queuedItems.count))")
                     .font(.headline)
                 Spacer()
+                Button("Reports") { store.showReports() }
                 Text("Planning and routing only · Overnight execution is planned")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -144,7 +145,7 @@ struct NightShiftView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(assigned.kind.accentColor)
                             } else {
-                                Label("Unassigned (Reserve Protected)", systemImage: "exclamationmark.triangle.fill")
+                                Label("Planning hold", systemImage: "exclamationmark.triangle.fill")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.red)
                             }

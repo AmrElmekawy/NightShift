@@ -8,6 +8,7 @@ public struct SchedulingDecision: Hashable, Sendable {
     public let modelName: String?
     public let reviewerProviderID: UUID?
     public let reviewerModelName: String?
+    public let holds: [AIProviderKind: PlanningHold]?
     public let reason: String
 
     public init(
@@ -17,6 +18,7 @@ public struct SchedulingDecision: Hashable, Sendable {
         modelName: String? = nil,
         reviewerProviderID: UUID? = nil,
         reviewerModelName: String? = nil,
+        holds: [AIProviderKind: PlanningHold]? = nil,
         reason: String
     ) {
         self.workItemID = workItemID
@@ -25,6 +27,7 @@ public struct SchedulingDecision: Hashable, Sendable {
         self.modelName = modelName
         self.reviewerProviderID = reviewerProviderID
         self.reviewerModelName = reviewerModelName
+        self.holds = holds
         self.reason = reason
     }
 }
@@ -88,7 +91,27 @@ public struct QuotaScheduler: Sendable {
             let projectPreferredProviderID = project?.preferredProviderID
             let projectPreferredModelID = project?.preferredModelID
 
+            func held(failoverOff: Bool) -> SchedulingDecision {
+                var holds: [AIProviderKind: PlanningHold] = [:]
+                for p in providers {
+                    let spendable = p.quota.spendablePercent(safetyReservePercent: p.safetyReservePercent)
+                    let reason: PlanningHold
+                    if failoverOff && p.id != projectPreferredProviderID { reason = .failover }
+                    else if !p.isEnabled { reason = .disabled }
+                    else if p.quota.isCoolingDown(at: now) { reason = .cooldown }
+                    else if spendable == 0 { reason = .reserve }
+                    else if !p.quota.isUnlimited && spendable < cost { reason = .capacity }
+                    else if !p.quota.isUnlimited && (remainingBudget[p.id] ?? 0) < cost { reason = .budget }
+                    else if p.enabledModels.isEmpty { reason = .model }
+                    else { reason = .tier }
+                    holds[p.kind] = reason
+                }
+                let summary = holds.map { "\($0.key.defaultName) · \($0.value.rawValue)" }.sorted()
+                return SchedulingDecision(workItemID: item.id, providerID: nil, holds: holds,
+                    reason: summary.isEmpty ? "No providers configured" : summary.joined(separator: "  /  "))
+            }
             let eligible = providers.filter { provider in
+                guard !provider.enabledModels.isEmpty else { return false }
                 guard provider.isAvailableForScheduling(at: now) else { return false }
                 let budget = remainingBudget[provider.id] ?? 0
                 guard provider.quota.isUnlimited || budget >= cost else { return false }
@@ -116,11 +139,7 @@ public struct QuotaScheduler: Sendable {
                     let modelLabel = resolved?.displayName ?? preferred.displayName
                     reason = "Project preferred (\(modelLabel)) • \(preferred.wasteUrgency(at: now).label)"
                 } else if !plan.autoFailoverEnabled {
-                    decisions[item.id] = SchedulingDecision(
-                        workItemID: item.id,
-                        providerID: nil,
-                        reason: "Preferred provider unavailable (auto-failover off)"
-                    )
+                    decisions[item.id] = held(failoverOff: true)
                     continue
                 }
             } else if let pinnedModelID = projectPreferredModelID {
@@ -159,11 +178,7 @@ public struct QuotaScheduler: Sendable {
             }
 
             guard let chosen = selectedProvider else {
-                decisions[item.id] = SchedulingDecision(
-                    workItemID: item.id,
-                    providerID: nil,
-                    reason: "No eligible \(item.tier.label)-tier provider above safety reserve"
-                )
+                decisions[item.id] = held(failoverOff: false)
                 continue
             }
 

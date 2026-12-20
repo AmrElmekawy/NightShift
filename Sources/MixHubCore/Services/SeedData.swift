@@ -209,7 +209,6 @@ public enum SeedData {
         plan.lastDistributedAt = now
 
         return HubState(
-            schemaVersion: 1,
             providers: providers,
             projects: projects,
             workItems: items,

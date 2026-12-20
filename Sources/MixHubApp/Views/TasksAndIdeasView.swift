@@ -10,6 +10,7 @@ struct TasksAndIdeasView: View {
 
     private var filteredItems: [WorkItem] {
         store.state.workItems.filter { item in
+            if let focus = store.focusedTaskID, focus != item.id { return false }
             if let selectedKind, item.kind != selectedKind { return false }
             if let selectedSource, item.source != selectedSource { return false }
             if !searchText.isEmpty {
@@ -75,6 +76,9 @@ struct TasksAndIdeasView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if store.focusedTaskID != nil {
+                Button("Show all tasks") { store.focusedTaskID = nil }
+            }
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(filteredItems) { item in
@@ -84,6 +88,7 @@ struct TasksAndIdeasView: View {
             }
         }
         .padding(24)
+        .onDisappear { store.focusedTaskID = nil }
         .sheet(isPresented: $showingAddSheet) {
             AddWorkItemSheet()
         }
@@ -104,6 +109,7 @@ private struct WorkItemRow: View {
                     .font(.title3)
             }
             .buttonStyle(.borderless)
+            .disabled(!item.status.actionable)
             .help(item.status == .queuedForNightShift ? "Remove from Night Shift" : "Queue for Night Shift")
 
             VStack(alignment: .leading, spacing: 4) {
@@ -131,6 +137,7 @@ private struct WorkItemRow: View {
 
             Spacer()
 
+            WorkItemActions(item: item)
             SourceBadge(source: item.source, externalRef: item.externalRef)
 
             Picker(

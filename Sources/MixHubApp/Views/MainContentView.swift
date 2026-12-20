@@ -25,63 +25,82 @@ struct MainContentView: View {
                 .padding(.bottom, 8)
 
                 List(HubSection.allCases, selection: $bindableStore.selectedSection) { section in
-                Label {
-                    HStack {
-                        Text(section.title)
-                        Spacer()
-                        if section == .agent {
-                            if let proposal = store.chat.proposal {
-                                Text("Draft · \(proposal.session.changes.count)")
+                    Label {
+                        HStack {
+                            Text(section.title)
+                            Spacer()
+                            if section == .agent {
+                                if let proposal = store.chat.proposal {
+                                    Text("Draft · \(proposal.session.changes.count)")
+                                        .font(.caption2.monospacedDigit().weight(.bold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.accentColor.opacity(0.2), in: Capsule())
+                                        .foregroundStyle(Color.accentColor)
+                                } else if store.chat.running {
+                                    Circle()
+                                        .fill(Color.accentColor)
+                                        .frame(width: 7, height: 7)
+                                }
+                            } else if section == .reports && !store.state.history.open.isEmpty {
+                                Text("\(store.state.history.open.count)")
+                                    .font(.caption.bold()).padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(.orange.opacity(0.2), in: Capsule())
+                                    .accessibilityLabel("\(store.state.history.open.count) open questions")
+                            } else if section == .nightShift && !store.queuedItems.isEmpty {
+                                Text("\(store.queuedItems.count)")
                                     .font(.caption2.monospacedDigit().weight(.bold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Color.accentColor.opacity(0.2), in: Capsule())
-                                    .foregroundStyle(Color.accentColor)
-                            } else if store.chat.running {
+                                    .background(Color.indigo.opacity(0.2), in: Capsule())
+                            } else if section == .subscriptions && !store.urgentProviders.isEmpty {
                                 Circle()
-                                    .fill(Color.accentColor)
+                                    .fill(Color.orange)
                                     .frame(width: 7, height: 7)
                             }
-                        } else if section == .nightShift && !store.queuedItems.isEmpty {
-                            Text("\(store.queuedItems.count)")
-                                .font(.caption2.monospacedDigit().weight(.bold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.indigo.opacity(0.2), in: Capsule())
-                        } else if section == .subscriptions && !store.urgentProviders.isEmpty {
-                            Circle()
-                                .fill(Color.orange)
-                                .frame(width: 7, height: 7)
                         }
+                    } icon: {
+                        Image(systemName: section.symbolName)
                     }
-                } icon: {
-                    Image(systemName: section.symbolName)
+                    .tag(section)
                 }
-                .tag(section)
-            }
-            .listStyle(.sidebar)
+                .listStyle(.sidebar)
             }
             .navigationSplitViewColumnWidth(min: 205, ideal: 225, max: 260)
         } detail: {
             VStack(spacing: 0) {
-                switch store.selectedSection {
-                case .overview:
-                    DashboardOverviewView()
-                case .agent:
-                    AgentView()
-                case .projects:
-                    ProjectsView()
-                case .tasksAndIdeas:
-                    TasksAndIdeasView()
-                case .nightShift:
-                    NightShiftView()
-                case .subscriptions:
-                    SubscriptionsView()
-                case .integrations:
-                    IntegrationsView()
-                }
+                if let message = store.loadError {
+                    ContentUnavailableView {
+                        Label("Unable to open workspace", systemImage: "externaldrive.badge.exclamationmark")
+                    } description: {
+                        Text(message)
+                    } actions: {
+                        Button("Retry") { store.retryLoad() }
+                    }
+                } else {
+                    switch store.selectedSection {
+                    case .overview:
+                        DashboardOverviewView()
+                    case .agent:
+                        AgentView()
+                    case .projects:
+                        ProjectsView()
+                    case .tasksAndIdeas:
+                        TasksAndIdeasView()
+                    case .nightShift:
+                        NightShiftView()
+                    case .reports:
+                        ReportsView()
+                    case .subscriptions:
+                        SubscriptionsView()
+                    case .integrations:
+                        IntegrationsView()
+                    }
 
-                if let status = store.lastStatusMessage {
+                }
+                if let error = store.saveError ?? store.reports.warning {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
+                } else if let status = store.lastStatusMessage {
                     Divider()
                     HStack {
                         Image(systemName: "info.circle")

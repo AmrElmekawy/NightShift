@@ -2,17 +2,35 @@ import Foundation
 
 public struct AgentError: LocalizedError, Sendable {
     public let errorDescription: String?
-    public init(_ message: String) { errorDescription = message }
+    public let retryAt: Date?
+    public let failure: AgentFailure
+    public init(_ message: String, failure: AgentFailure = .unknown, retryAt: Date? = nil) { self.retryAt = retryAt; errorDescription = message; self.failure = failure }
 }
 
 public struct AgentProposal: Sendable {
     public let base: HubState
     public let session: AgentSession
 
-    public func commit(current: HubState, repository: any StateRepository) throws {
+    @discardableResult
+    public func commit(current: HubState, repository: any StateRepository) throws -> HubState {
         guard current == base else { throw AgentError("Workspace changed. Discard this draft and ask again.") }
         guard !session.changes.isEmpty else { throw AgentError("Nothing to apply.") }
-        try repository.save(session.state)
+        var next = session.state
+        if session.calls.contains("reset") {
+            guard session.changes.count == 1 else { throw AgentError("Reset must be reviewed separately.") }
+            next.history = ReportHistory()
+        } else {
+            next.history = current.history
+            let now = Date()
+            for pending in session.pendingQuestions {
+                guard let item = next.workItems.first(where: { $0.blockerID == pending.id && $0.id == pending.taskID }) else { continue }
+                next.history.questions.append(InformationRequest(id: pending.id, taskID: item.id, question: pending.question,
+                    context: pending.context, openedAt: now, openedBy: .agent))
+            }
+            try ActivityRecorder.record(from: current, to: &next, actor: .agent, now: now, provider: session.provider)
+        }
+        try repository.save(next)
+        return next
     }
 }
 
@@ -33,11 +51,20 @@ public struct AgentSession: Codable, Sendable {
     public private(set) var reviewers: [UUID: UUID] = [:]
     public private(set) var reviewerModels: [UUID: String] = [:]
     public private(set) var calls: [String] = []
+    let provider: AIProviderKind?
+    let report: AgentReport
+    private(set) var pendingQuestions: [InformationRequest] = []
     let folder: String?
     private var engine: HubWorkspaceEngine { HubWorkspaceEngine() }
 
-    public init(state: HubState, folder: String? = nil) {
+    public init(state: HubState, folder: String? = nil, provider: AIProviderKind? = nil, standalone: [ActivityEvent] = [], warnings: [String] = []) {
+        self.provider = provider
+        self.report = AgentReport(history: state.history, standalone: standalone, warnings: warnings)
         self.state = state
+        self.state.history.events = []
+        self.state.history.commandIDs = nil
+        self.state.history.questions = []
+        self.state.history.undated = []
         self.folder = folder
     }
 
@@ -51,7 +78,10 @@ public struct AgentSession: Codable, Sendable {
         let result: String
         if name == "workspace" {
             result = try next.read(args)
+        } else if name == "activity_report" {
+            result = try report.read(args)
         } else {
+            guard !calls.contains("reset") else { throw AgentError("Review the reset before making further edits.") }
             let description = try next.mutate(name, args)
             let routing = next.engine.distributeNightShift(in: &next.state)
             next.reviewers = routing.reviewerMap
@@ -148,6 +178,13 @@ public struct AgentSession: Codable, Sendable {
                     in: &state, projectID: target.id, suggestionIDs: ids, queueForNightShift: action == "queue")
             }
             return "\(action?.capitalized ?? "") · \(target.name)\n" + suggestions.map(\.title).joined(separator: "\n")
+        case "request_input":
+            guard let id = args.uuid("itemID"), let question = args.string("question") else { throw AgentError("Choose a task and question.") }
+            try ActivityRecorder.apply(.request(id, question, args.string("context") ?? ""), to: &state)
+            let request = state.history.questions.removeLast()
+            pendingQuestions.append(request)
+            let title = state.workItems.first { $0.id == id }?.title ?? ""
+            return "Pause “\(title)” (\(id)) for input\n\(request.question)\n\(request.context)"
         case "item":
             let item: WorkItem
             if args["projectID"] != nil { _ = try project(args) }
@@ -185,6 +222,9 @@ public struct AgentSession: Codable, Sendable {
                 engine.updateWorkItemPriority(in: &state, itemID: item.id, priority: priority)
             }
             if let status = args.string("status").flatMap(WorkItemStatus.init(rawValue:)) {
+                guard !status.blocked, !item.status.blocked, item.status != .done || status == .backlog || status == .done else {
+                    throw AgentError("Resolve blockers in Reports or reopen a completed task to backlog first.")
+                }
                 if item.status == .queuedForNightShift && status != item.status {
                     engine.toggleNightShiftQueue(in: &state, itemID: item.id)
                 }

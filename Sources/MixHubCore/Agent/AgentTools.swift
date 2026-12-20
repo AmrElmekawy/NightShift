@@ -3,12 +3,13 @@ import Foundation
 /// Single source of truth for MCP discovery and validation of untrusted arguments.
 struct AgentTool {
     enum Field {
-        case text, id, ids, flag
+        case text, id, ids, flag, strings
         case number(Int, Int)
         case choice([String])
 
         var schema: [String: Any] {
             switch self {
+            case .strings: ["type": "array", "items": Field.text.schema, "minItems": 1, "maxItems": 100]
             case .text: ["type": "string", "minLength": 1, "maxLength": 4000]
             case .id: ["type": "string", "format": "uuid"]
             case .ids: ["type": "array", "items": Field.id.schema, "minItems": 1, "maxItems": 100]
@@ -20,6 +21,9 @@ struct AgentTool {
 
         func accepts(_ value: Any) -> Bool {
             switch self {
+            case .strings:
+                guard let items = value as? [String] else { return false }
+                return (1...100).contains(items.count) && items.allSatisfy { Field.text.accepts($0) }
             case .text:
                 guard let string = value as? String else { return false }
                 return string.utf8.count <= 4000 && !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -52,7 +56,7 @@ struct AgentTool {
     }
 
     var schema: [String: Any] {
-        let isReadOnly = (name == "workspace")
+        let isReadOnly = (name == "workspace" || name == "activity_report")
         let isDestructive = (name == "reset")
         return [
             "name": name, "description": description,
@@ -80,6 +84,9 @@ struct AgentTool {
         let tier = Field.choice(ModelTier.allCases.map(\.rawValue))
         let source = Field.choice(TaskSourceKind.allCases.map(\.rawValue))
         return [
+            AgentReport.tool,
+            .init("request_input", "Propose pausing one open task for a specific question. The user answers locally.",
+                ["itemID": .id, "question": .text, "context": .text], ["itemID","question"]),
             .init(
                 "workspace",
                 "Read the current draft. Use IDs from results. Tasks support projectID, status and offset (50 per page). Report requires projectID. Quotas are estimates.",
@@ -112,7 +119,7 @@ struct AgentTool {
                     "action": .choice(["create", "update", "delete"]), "itemID": .id, "title": .text, "details": .text,
                     "projectID": .id, "kind": .choice(WorkItemKind.allCases.map(\.rawValue)), "source": source,
                     "externalRef": .text,
-                    "tier": tier, "priority": .number(1, 3), "status": .choice(WorkItemStatus.allCases.map(\.rawValue)),
+                    "tier": tier, "priority": .number(1, 3), "status": .choice(WorkItemStatus.allCases.filter { !$0.blocked }.map(\.rawValue)),
                 ], ["action"]),
             .init(
                 "provider",

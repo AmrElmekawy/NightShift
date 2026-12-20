@@ -24,6 +24,8 @@ public struct AgentReply: Sendable {
 }
 
 public struct LocalAgentClient: AgentClient {
+    public var standalone: [ActivityEvent] = []
+    public var reportWarnings: [String] = []
     private let executable: URL?
     private let detector = LocalEnvironmentDetector()
 
@@ -52,6 +54,7 @@ public struct LocalAgentClient: AgentClient {
         Act on the latest user request only. Use tools for requested edits. Do not invent state, infer ambiguous targets,
         or request deletion/reset unless explicit. Never run commands or access unrelated data. Mutations are proposals:
         report what awaits Apply, never claim saved changes. Read back plan for routing. Night Shift plans work only.
+        Use activity_report for past outcomes and open questions. Use request_input to propose a task blocker.
         If a tool fails, explain the problem and any partial proposal. Answer concisely in the user's language.
         """
 
@@ -118,7 +121,7 @@ public struct LocalAgentClient: AgentClient {
         let answer = dir.appendingPathComponent("answer")
         let output = dir.appendingPathComponent("output")
         let errors = dir.appendingPathComponent("errors")
-        try JSONEncoder().encode(AgentSession(state: state, folder: folder)).write(to: turn, options: .atomic)
+        try JSONEncoder().encode(AgentSession(state: state, folder: folder, provider: kind, standalone: standalone, warnings: reportWarnings)).write(to: turn, options: .atomic)
         let context = folder == nil ? "No folder selected." : "The user selected a folder for attachFolder."
         let request = (kind == .codex ? Self.instructions + "\n" : "") + context + "\n" + prompt
         try Data(request.utf8).write(to: input)
@@ -148,7 +151,7 @@ public struct LocalAgentClient: AgentClient {
         do {
             while process.isRunning {
                 guard ContinuousClock.now < deadline else {
-                    throw AgentError("Agent timed out. Try a smaller request.")
+                    throw AgentError("Agent timed out. Try a smaller request.", failure: .timeout)
                 }
                 try await Task.sleep(for: .milliseconds(100))
             }
@@ -160,22 +163,26 @@ public struct LocalAgentClient: AgentClient {
         }
         guard process.terminationStatus == 0 else {
             let log = (try? String(contentsOf: errors, encoding: .utf8)) ?? ""
+            let response = kind == .claude ? try? Data(contentsOf: output) : nil
+            let payload = AgentFailure.classify(response, provider: kind) == .unknown ? Data(log.utf8) : response
+            let failure = AgentFailure.classify(payload, provider: kind)
             let advice =
                 log.contains("unexpected argument") || log.contains("unknown option") || log.contains("Unknown feature")
                 ? "Update the local CLI to support this integration."
                 : "Check your CLI login, model name, connection and usage limits, then retry."
             let detail = sanitizeErrorExcerpt(log, redacting: [dir.path, cli.path, server.path])
             let suffix = detail.isEmpty ? "" : " (\(detail))"
-            throw AgentError("\(kind.defaultName) exited with code \(process.terminationStatus). \(advice)\(suffix)")
+            throw AgentError("\(kind.defaultName) exited with code \(process.terminationStatus). \(advice)\(suffix)", failure: failure, retryAt: AgentFailure.resetTime(payload, provider: kind))
         }
         let text: String
         if kind == .claude {
             let json = try JSONSerialization.jsonObject(with: Data(contentsOf: output)) as? Arguments
             guard json?.flag("is_error") != true, let result = json?.string("result") else {
+                let payload = try? Data(contentsOf: output)
                 let rawDetail = json?.string("result") ?? ""
                 let detail = sanitizeErrorExcerpt(rawDetail, redacting: [dir.path, cli.path, server.path])
                 let suffix = detail.isEmpty ? "" : " (\(detail))"
-                throw AgentError("Claude could not finish. Check your CLI login, model and usage limits.\(suffix)")
+                throw AgentError("Claude could not finish. Check your CLI login, model and usage limits.\(suffix)", failure: .classify(payload, provider: kind), retryAt: AgentFailure.resetTime(payload, provider: kind))
             }
             text = result
         } else {

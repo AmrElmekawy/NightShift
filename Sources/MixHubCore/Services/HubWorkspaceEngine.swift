@@ -241,12 +241,10 @@ public struct HubWorkspaceEngine: Sendable {
 
     public func toggleNightShiftQueue(in state: inout HubState, itemID: UUID) {
         guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
+        guard state.workItems[idx].status.actionable else { return }
         if state.workItems[idx].status == .queuedForNightShift {
             state.workItems[idx].status = .backlog
-            state.workItems[idx].assignedProviderID = nil
-            state.workItems[idx].assignedModelID = nil
-            state.workItems[idx].assignedModelName = nil
-            state.workItems[idx].routingReason = nil
+            state.workItems[idx].clearRoute()
         } else {
             state.workItems[idx].status = .queuedForNightShift
         }
@@ -259,7 +257,10 @@ public struct HubWorkspaceEngine: Sendable {
 
     public func updateWorkItemStatus(in state: inout HubState, itemID: UUID, status: WorkItemStatus) {
         guard let idx = state.workItems.firstIndex(where: { $0.id == itemID }) else { return }
+        guard !status.blocked, !state.workItems[idx].status.blocked,
+              state.workItems[idx].status != .done || status == .backlog else { return }
         state.workItems[idx].status = status
+        if status != .queuedForNightShift { state.workItems[idx].clearRoute() }
     }
 
     public func updateWorkItemPriority(in state: inout HubState, itemID: UUID, priority: Int) {
@@ -434,6 +435,7 @@ public struct HubWorkspaceEngine: Sendable {
                 state.workItems[idx].assignedModelID = decision.modelID
                 state.workItems[idx].assignedModelName = decision.modelName
                 state.workItems[idx].routingReason = decision.reason
+                state.workItems[idx].holds = decision.holds
                 if decision.providerID != nil {
                     assignedCount += 1
                 }

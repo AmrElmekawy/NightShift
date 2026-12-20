@@ -60,6 +60,13 @@ struct MenuBarPopoverView: View {
 
             Divider()
 
+            Button {
+                store.showReports(attention: !store.state.history.open.isEmpty)
+                openWindow(id: "main-dashboard")
+                NSApp.activate(ignoringOtherApps: true)
+            } label: {
+                Label("Reports · \(store.state.history.open.count) open questions", systemImage: "chart.bar.doc.horizontal")
+            }
             HStack {
                 Button {
                     openWindow(id: "main-dashboard")

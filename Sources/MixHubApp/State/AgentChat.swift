@@ -22,6 +22,8 @@ final class AgentChat {
     var startedAt: Date?
     private var task: Task<Void, Never>?
     private var turnID: UUID?
+    weak var reports: ReportStore?
+    private var cancellation: (() -> Void)?
     private let client: any AgentClient
 
     init(client: any AgentClient = LocalAgentClient()) { self.client = client }
@@ -51,9 +53,21 @@ final class AgentChat {
             else { return kind.defaultName }
             return "\(kind.defaultName) · \(model.displayName)"
         }()
-        task = Task { [weak self, client, kind, modelFlag, authorLabel] in
+        let generation = state.history.generation
+        let record: @MainActor (AgentFailure, Date?) -> Void = { [weak reports, kind] failure, retry in
+            reports?.record(failure.event(id: id, provider: kind, requestedModel: modelFlag, retryAt: retry), generation: generation)
+        }
+        cancellation = { record(.cancelled, nil) }
+        var active = client
+        if var local = client as? LocalAgentClient {
+            local.standalone = reports?.standalone ?? []
+            local.reportWarnings = reports?.warning.map { [$0] } ?? []
+            active = local
+        }
+        task = Task { [weak self, client = active, kind, modelFlag, authorLabel] in
             defer {
                 if self?.turnID == id {
+                    self?.cancellation = nil
                     self?.task = nil
                     self?.startedAt = nil
                 }
@@ -66,6 +80,8 @@ final class AgentChat {
                 proposal = reply.proposal
             } catch {
                 guard let self, turnID == id else { return }
+                let failure = error as? AgentError
+                record(failure?.failure ?? .unknown, failure?.retryAt)
                 self.error = error.localizedDescription
                 self.prompt = question
                 self.folder = selected
@@ -75,6 +91,8 @@ final class AgentChat {
     }
 
     func stop() {
+        cancellation?()
+        cancellation = nil
         turnID = nil
         task?.cancel()
         task = nil

@@ -25,7 +25,12 @@ public final class JSONStateRepository: StateRepository, Sendable {
         let data = try Data(contentsOf: fileURL)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(HubState.self, from: data)
+        var state = try decoder.decode(HubState.self, from: data)
+        if state.schemaVersion < 3 {
+            state.schemaVersion = 3
+            try save(state)
+        }
+        return state
     }
 
     public func save(_ state: HubState) throws {

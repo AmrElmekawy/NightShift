@@ -35,7 +35,10 @@ public enum WorkItemStatus: String, Codable, CaseIterable, Hashable, Sendable, I
     case queuedForNightShift
     case inProgress
     case readyForReview
-    case done
+    case done, waitingForInput, waitingForQuota
+
+    public var blocked: Bool { self == .waitingForInput || self == .waitingForQuota }
+    public var actionable: Bool { !blocked && self != .done }
 
     public var id: String { rawValue }
 
@@ -46,6 +49,8 @@ public enum WorkItemStatus: String, Codable, CaseIterable, Hashable, Sendable, I
         case .inProgress: "Running"
         case .readyForReview: "Ready to Review"
         case .done: "Done"
+        case .waitingForInput: "Needs input"
+        case .waitingForQuota: "Usage stopped"
         }
     }
 }
@@ -71,6 +76,15 @@ public struct WorkItem: Identifiable, Codable, Hashable, Sendable {
     public var assignedModelName: String?
     /// Human-readable explanation of why this provider/model was selected (or why unassigned).
     public var routingReason: String?
+    public var holds: [AIProviderKind: PlanningHold]?
+    public var blockerID: UUID?
+    mutating func clearRoute() {
+        assignedProviderID = nil
+        assignedModelID = nil
+        assignedModelName = nil
+        routingReason = nil
+        holds = nil
+    }
     public var createdAt: Date
 
     public init(
@@ -121,12 +135,14 @@ public struct WorkItem: Identifiable, Codable, Hashable, Sendable {
         case assignedProviderID
         case assignedModelID
         case assignedModelName
-        case routingReason
+        case routingReason, holds, blockerID
         case createdAt
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.holds = try container.decodeIfPresent([AIProviderKind: PlanningHold].self, forKey: .holds)
+        self.blockerID = try container.decodeIfPresent(UUID.self, forKey: .blockerID)
         self.id = try container.decode(UUID.self, forKey: .id)
         self.projectID = try container.decodeIfPresent(UUID.self, forKey: .projectID)
         self.title = try container.decode(String.self, forKey: .title)

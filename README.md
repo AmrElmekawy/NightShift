@@ -38,6 +38,28 @@ Each message launches a local CLI with a temporary stdio MCP server and a privat
 
 The adapters target the options in Codex CLI 0.173.0 and Claude Code 2.1.353. If a client fails, check its sign-in and version in Terminal. A client may require the user to approve its own trust prompt. Night Shift currently plans and routes work. Autonomous execution, live quota probes and remote board sync remain future work.
 
+## Reports
+
+Open **Reports** below **Night Shift**. **History** starts with the last seven local calendar days. Choose **Yesterday** (⌘Y) and **Tasks completed** for a morning review. Combine the other filters or search by title and project. Open a row to see the task timeline across all dates. A task completed twice contributes two rows and one distinct completed task.
+
+Use the status menu beside a task in **Tasks & Ideas** or **Project Detail**.
+
+- **Mark done** records an optional local result. **Reopen** returns the task to backlog.
+- **Record usage stop** pauses a task when you know a limit interrupted work. Select the observed provider and model if known. You can add progress and a reset time.
+- **Request input** pauses a task for a specific decision. In **Needs attention**, open the question, save an answer locally or withdraw it. Choose whether to queue the task. This does not send a prompt.
+
+The sidebar count includes every unresolved question. An Agent can propose a question through `request_input` and query a redacted report through `activity_report`. Try “Which tasks were completed yesterday, and which questions are still open?” Review proposals before applying. A completion records a status change. It does not establish that a build or test ran.
+
+MixHub records recognized structured Codex and Claude usage errors from its own attempts. Unlinked stops can be linked manually or resolved without changing a task. Generic failures, temporary throttling and planning holds do not count as exhausted quota. Other apps and earlier CLI sessions are outside this history.
+
+**Export** writes the matching rows to a local CSV or Markdown file. Titles and project names are included. Review them before sharing. Private notes, answers and questions stay out of exports and Agent reports. Local answers are stored in plain JSON, so keep credentials out of them.
+
+### Storage and recovery
+
+The first successful upgrade starts dated coverage. Earlier Done tasks are listed separately without a date. **Clear history** preserves active blockers and removes past events and private answers. **Reset Starter Data** replaces the whole workspace and history after confirmation.
+
+Back up `state.json` and `agent-activity.json` together under `~/Library/Application Support/MixHub/`. For a read error, keep the damaged file, restore a matching backup or correct permissions, then use **Retry**. For a failed write, check disk space and permissions. Repeat the task action or retry saving Agent history before quitting. Partial reports cannot be exported.
+
 ## Current features
 
 - **Native macOS Dashboard + Menu Bar Extra**: Estimated AI quota gauges and Night Shift summary right in your macOS top bar and full `NavigationSplitView` workspace.
@@ -50,7 +72,7 @@ The adapters target the options in Codex CLI 0.173.0 and Claude Code 2.1.353. If
 
 This repo is configured with **GitHub Spec Kit** for Claude Code, Codex, Antigravity, Gemini, and OpenCode:
 - Constitution: `.specify/memory/constitution.md`
-- Active Spec: `specs/004-mcp-agent/` (`spec.md`, `plan.md`, `tasks.md`)
+- Active Spec: `specs/005-activity-reports/` (`spec.md`, `plan.md`, `tasks.md`)
 - Agent Guide: `AGENTS.md` / `CLAUDE.md`
 
 Switch between AI subscriptions anytime and continue using `/speckit-specify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-implement`, or `/speckit-converge`.

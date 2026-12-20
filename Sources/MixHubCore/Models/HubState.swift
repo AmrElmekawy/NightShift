@@ -39,6 +39,7 @@ public struct NightShiftPlan: Codable, Hashable, Sendable {
 
 /// Root persisted state of the personal MixHub workbench.
 public struct HubState: Codable, Hashable, Sendable {
+    public var history = ReportHistory()
     public var schemaVersion: Int
     public var providers: [AIProvider]
     public var projects: [Project]
@@ -48,7 +49,7 @@ public struct HubState: Codable, Hashable, Sendable {
     public var scanReports: [UUID: ProjectScanReport]
 
     public init(
-        schemaVersion: Int = 2,
+        schemaVersion: Int = 3,
         providers: [AIProvider],
         projects: [Project],
         workItems: [WorkItem],
@@ -64,6 +65,7 @@ public struct HubState: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case history
         case schemaVersion
         case providers
         case projects
@@ -80,5 +82,12 @@ public struct HubState: Codable, Hashable, Sendable {
         self.workItems = try container.decode([WorkItem].self, forKey: .workItems)
         self.nightShift = try container.decodeIfPresent(NightShiftPlan.self, forKey: .nightShift) ?? NightShiftPlan()
         self.scanReports = try container.decodeIfPresent([UUID: ProjectScanReport].self, forKey: .scanReports) ?? [:]
+        guard (1...3).contains(schemaVersion), Set(workItems.map(\.id)).count == workItems.count,
+              Set(projects.map(\.id)).count == projects.count else { throw AgentError("Unsupported or invalid workspace.") }
+        if schemaVersion < 3 {
+            history.undated = workItems.filter { $0.status == .done }.map { TaskSnapshot($0, in: self) }
+        } else {
+            history = try container.decode(ReportHistory.self, forKey: .history)
+        }
     }
 }
