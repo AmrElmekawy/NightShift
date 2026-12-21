@@ -110,7 +110,13 @@ struct DashboardOverviewView: View {
                 .buttonStyle(.link)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 14)], spacing: 14) {
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 14, alignment: .top),
+                    GridItem(.flexible(), spacing: 14, alignment: .top)
+                ],
+                spacing: 14
+            ) {
                 ForEach(store.state.providers) { provider in
                     ProviderSummaryCard(provider: provider)
                 }
@@ -313,66 +319,96 @@ private struct ProviderSummaryCard: View {
     let provider: AIProvider
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+        VStack(alignment: .leading, spacing: 12) {
+            // 1. Header Row (fixed single-line)
+            HStack(spacing: 8) {
                 Image(systemName: provider.kind.symbolName)
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(provider.kind.accentColor)
+                    .frame(width: 18)
                 Text(provider.displayName)
                     .font(.headline)
                     .lineLimit(1)
-                Spacer()
+                Spacer(minLength: 8)
                 UrgencyPill(urgency: provider.wasteUrgency())
             }
 
-            if !provider.quota.isUnlimited, let session = provider.quota.sessionWindow {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text("\(session.label) Limit")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(session.isExhausted() ? .red : .secondary)
-                        Spacer()
-                        Text("\(session.effectiveRemainingPercent())% left · \(ResetFormatter.resetString(for: session.resetAt))")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(session.isExhausted() ? .red : .secondary)
-                            .lineLimit(1)
+            // 2. Uniform 2-row Quota Body
+            if provider.quota.isUnlimited {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("5h Limit")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("Unlimited · No 5h cap")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        QuotaGaugeBar(provider: provider)
                     }
-                    SessionQuotaGaugeBar(
-                        window: session,
-                        accentColor: provider.kind.accentColor,
-                        isEnabled: provider.isEnabled
-                    )
-                }
-            }
 
-            VStack(alignment: .leading, spacing: 4) {
-                if !provider.quota.isUnlimited {
-                    HStack(spacing: 6) {
-                        Text("Weekly")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text("\(provider.quota.remainingPercent)% left (res \(provider.safetyReservePercent)%) · \(ResetFormatter.string(for: provider.quota))")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Weekly")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("Always Free · Offloads Low/Mid tasks")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        QuotaGaugeBar(provider: provider)
                     }
                 }
-                QuotaGaugeBar(provider: provider)
-                if provider.quota.isUnlimited {
-                    HStack {
-                        Text("Unlimited Free")
-                            .font(.caption.weight(.semibold))
-                        Spacer()
-                        Text(ResetFormatter.string(for: provider.quota))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let session = provider.quota.sessionWindow {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("\(session.label) Limit")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(session.isExhausted() ? .red : .secondary)
+                                Spacer()
+                                Text("\(session.effectiveRemainingPercent())% left · \(ResetFormatter.resetString(for: session.resetAt))")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(session.isExhausted() ? .red : .secondary)
+                                    .lineLimit(1)
+                            }
+                            SessionQuotaGaugeBar(
+                                window: session,
+                                accentColor: provider.kind.accentColor,
+                                isEnabled: provider.isEnabled
+                            )
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text("Weekly")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(provider.quota.remainingPercent)% left (res \(provider.safetyReservePercent)%) · \(ResetFormatter.string(for: provider.quota))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        QuotaGaugeBar(provider: provider)
                     }
                 }
             }
 
             Spacer(minLength: 0)
 
-            HStack(spacing: 4) {
+            Divider()
+                .opacity(0.6)
+
+            // 3. Pinned Footer Row
+            HStack(spacing: 6) {
                 ForEach(provider.supportedTiers) { tier in
                     TierBadge(tier: tier)
                 }
@@ -388,14 +424,19 @@ private struct ProviderSummaryCard: View {
                         .foregroundStyle(.red)
                 } else if provider.isCLIInstalled {
                     Label("CLI", systemImage: "checkmark.circle.fill")
-                        .font(.caption2)
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(.green)
                 }
             }
         }
-        .padding(14)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(15)
+        .frame(maxWidth: .infinity, minHeight: 158, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.04), radius: 3, x: 0, y: 1)
         .opacity(provider.isEnabled ? 1.0 : 0.55)
     }
 }
