@@ -89,13 +89,28 @@ struct DashboardOverviewView: View {
                 Label("AI Subscriptions & Fuel Gauges", systemImage: "cpu")
                     .font(.headline)
                 Spacer()
+                Button {
+                    store.refreshLiveQuotas()
+                } label: {
+                    if store.isRefreshingQuotas {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini)
+                            Text("Syncing…")
+                        }
+                    } else {
+                        Label("Refresh Live", systemImage: "arrow.clockwise")
+                    }
+                }
+                .buttonStyle(.link)
+                .disabled(store.isRefreshingQuotas)
+
                 Button("Manage Subscriptions") {
                     store.selectedSection = .subscriptions
                 }
                 .buttonStyle(.link)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 195), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 14)], spacing: 14) {
                 ForEach(store.state.providers) { provider in
                     ProviderSummaryCard(provider: provider)
                 }
@@ -309,30 +324,64 @@ private struct ProviderSummaryCard: View {
                 UrgencyPill(urgency: provider.wasteUrgency())
             }
 
-            QuotaGaugeBar(provider: provider)
-
-            HStack {
-                if provider.quota.isUnlimited {
-                    Text("Unlimited Free")
-                        .font(.caption.weight(.semibold))
-                } else {
-                    Text("\(provider.quota.remainingPercent)% left")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                    Text("(reserve \(provider.safetyReservePercent)%)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+            if !provider.quota.isUnlimited, let session = provider.quota.sessionWindow {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("\(session.label) Limit")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(session.isExhausted() ? .red : .secondary)
+                        Spacer()
+                        Text("\(session.effectiveRemainingPercent())% left · \(ResetFormatter.resetString(for: session.resetAt))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(session.isExhausted() ? .red : .secondary)
+                            .lineLimit(1)
+                    }
+                    SessionQuotaGaugeBar(
+                        window: session,
+                        accentColor: provider.kind.accentColor,
+                        isEnabled: provider.isEnabled
+                    )
                 }
-                Spacer()
-                Text(ResetFormatter.string(for: provider.quota))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if !provider.quota.isUnlimited {
+                    HStack(spacing: 6) {
+                        Text("Weekly")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(provider.quota.remainingPercent)% left (res \(provider.safetyReservePercent)%) · \(ResetFormatter.string(for: provider.quota))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                QuotaGaugeBar(provider: provider)
+                if provider.quota.isUnlimited {
+                    HStack {
+                        Text("Unlimited Free")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                        Text(ResetFormatter.string(for: provider.quota))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
 
             HStack(spacing: 4) {
                 ForEach(provider.supportedTiers) { tier in
                     TierBadge(tier: tier)
                 }
                 Spacer()
+                if provider.quota.source == .liveProbe {
+                    Label("Live", systemImage: "dot.radiowaves.left.and.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.blue)
+                }
                 if provider.quota.isCoolingDown() {
                     Text("COOLDOWN")
                         .font(.caption2.bold())
@@ -345,6 +394,7 @@ private struct ProviderSummaryCard: View {
             }
         }
         .padding(14)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
         .opacity(provider.isEnabled ? 1.0 : 0.55)
     }

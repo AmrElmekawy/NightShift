@@ -22,6 +22,11 @@ public enum SeedData {
                 quota: QuotaSnapshot(
                     remainingPercent: 68,
                     resetAt: now.addingTimeInterval(9 * 3600), // 9 hours -> Expiring Soon!
+                    sessionWindow: QuotaWindow(
+                        remainingPercent: 72,
+                        windowDurationMinutes: 300,
+                        resetAt: now.addingTimeInterval(3.5 * 3600)
+                    ),
                     isUnlimited: false,
                     source: .estimated,
                     updatedAt: now
@@ -39,6 +44,11 @@ public enum SeedData {
                 quota: QuotaSnapshot(
                     remainingPercent: 74,
                     resetAt: now.addingTimeInterval(4 * 24 * 3600), // 4 days -> Save for later
+                    sessionWindow: QuotaWindow(
+                        remainingPercent: 65,
+                        windowDurationMinutes: 300,
+                        resetAt: now.addingTimeInterval(2.5 * 3600)
+                    ),
                     isUnlimited: false,
                     source: .estimated,
                     updatedAt: now
@@ -56,6 +66,11 @@ public enum SeedData {
                 quota: QuotaSnapshot(
                     remainingPercent: 52,
                     resetAt: now.addingTimeInterval(18 * 3600), // 18 hours -> Use Tonight
+                    sessionWindow: QuotaWindow(
+                        remainingPercent: 80,
+                        windowDurationMinutes: 300,
+                        resetAt: now.addingTimeInterval(4 * 3600)
+                    ),
                     isUnlimited: false,
                     source: .estimated,
                     updatedAt: now

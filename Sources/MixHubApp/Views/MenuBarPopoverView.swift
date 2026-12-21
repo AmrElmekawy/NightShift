@@ -44,16 +44,40 @@ struct MenuBarPopoverView: View {
                                 Text("Free")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.mint)
+                            } else if let session = provider.quota.sessionWindow {
+                                HStack(spacing: 6) {
+                                    Text("5h: \(session.effectiveRemainingPercent())%")
+                                        .font(.caption.monospacedDigit().weight(.semibold))
+                                        .foregroundStyle(session.isExhausted() ? .red : .primary)
+                                    Text("·")
+                                        .foregroundStyle(.tertiary)
+                                    Text("Wk: \(provider.quota.remainingPercent)%")
+                                        .font(.caption.monospacedDigit().weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                }
                             } else {
                                 Text("\(provider.quota.remainingPercent)%")
                                     .font(.caption.monospacedDigit().weight(.semibold))
                             }
                         }
+                        if !provider.quota.isUnlimited, let session = provider.quota.sessionWindow {
+                            SessionQuotaGaugeBar(
+                                window: session,
+                                accentColor: provider.kind.accentColor,
+                                isEnabled: provider.isEnabled
+                            )
+                        }
                         QuotaGaugeBar(provider: provider)
                         HStack {
-                            Text(ResetFormatter.string(for: provider.quota))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                            if let session = provider.quota.sessionWindow, session.isExhausted() {
+                                Text("5h \(ResetFormatter.resetString(for: session.resetAt))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.red)
+                            } else {
+                                Text(ResetFormatter.string(for: provider.quota))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
                             Text(provider.wasteUrgency().label)
                                 .font(.caption2.weight(.semibold))

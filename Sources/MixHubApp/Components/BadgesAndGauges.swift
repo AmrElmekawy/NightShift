@@ -110,6 +110,7 @@ extension WasteUrgency {
         case .medium: .blue
         case .low: .green
         case .reserved: .red
+        case .sessionLimited: .red
         case .unlimited: .mint
         }
     }
@@ -145,6 +146,8 @@ struct UrgencyPill: View {
     var body: some View {
         Text(urgency.label)
             .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(urgency.tintColor.opacity(0.16), in: Capsule())
@@ -204,17 +207,66 @@ struct QuotaGaugeBar: View {
     }
 }
 
+struct SessionQuotaGaugeBar: View {
+    let window: QuotaWindow
+    let accentColor: Color
+    var isEnabled: Bool = true
+
+    private var effectiveRemaining: Int {
+        window.effectiveRemainingPercent()
+    }
+
+    private var fillRatio: Double {
+        Double(effectiveRemaining) / 100.0
+    }
+
+    private var barColor: Color {
+        if !isEnabled { return .gray }
+        if effectiveRemaining <= 0 { return .red }
+        if effectiveRemaining <= 15 { return .orange }
+        return accentColor
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.secondary.opacity(0.15))
+
+                if effectiveRemaining > 0 {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(barColor.gradient)
+                        .frame(width: max(4, geo.size.width * fillRatio))
+                } else {
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(Color.red.opacity(0.55), lineWidth: 1)
+                }
+            }
+        }
+        .frame(height: 6)
+    }
+}
+
 enum ResetFormatter {
     static func string(for quota: QuotaSnapshot, now: Date = Date()) -> String {
         if quota.isUnlimited { return "Always Free" }
-        guard let hours = quota.hoursUntilReset(from: now) else { return "No reset set" }
-        if hours < 1 {
-            return "Resets in <1h"
-        } else if hours < 24 {
-            return "Resets in \(Int(hours.rounded()))h"
-        } else {
-            let days = Int((hours / 24.0).rounded())
-            return "Resets in \(days)d"
+        return resetString(for: quota.resetAt, now: now)
+    }
+
+    static func resetString(for date: Date?, now: Date = Date()) -> String {
+        guard let date else { return "No reset set" }
+        let seconds = date.timeIntervalSince(now)
+        if seconds <= 0 { return "Reset ready" }
+        let totalMinutes = Int((seconds / 60.0).rounded())
+        if totalMinutes < 60 {
+            return "Resets in \(max(1, totalMinutes))m"
         }
+        let hours = totalMinutes / 60
+        let mins = totalMinutes % 60
+        if hours < 24 {
+            return mins > 0 ? "Resets in \(hours)h \(mins)m" : "Resets in \(hours)h"
+        }
+        let days = Int((Double(hours) / 24.0).rounded())
+        return "Resets in \(days)d"
     }
 }

@@ -145,6 +145,7 @@ public struct AIProvider: Identifiable, Codable, Hashable, Sendable {
     public func isAvailableForScheduling(at now: Date = Date()) -> Bool {
         guard isEnabled else { return false }
         guard !quota.isCoolingDown(at: now) else { return false }
+        guard !quota.isSessionExhausted(at: now) else { return false }
         return quota.spendablePercent(safetyReservePercent: safetyReservePercent) > 0
     }
 }

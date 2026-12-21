@@ -290,6 +290,45 @@ public struct HubWorkspaceEngine: Sendable {
         state.providers[idx].quota.updatedAt = now
     }
 
+    public func setProviderSessionRemaining(
+        in state: inout HubState,
+        providerID: UUID,
+        percent: Int,
+        windowMinutes: Int = 300,
+        now: Date = Date()
+    ) {
+        guard let idx = state.providers.firstIndex(where: { $0.id == providerID }) else { return }
+        let clamped = min(max(percent, 0), 100)
+        if var existing = state.providers[idx].quota.sessionWindow {
+            existing.remainingPercent = clamped
+            if clamped == 0 && (existing.resetAt == nil || existing.resetAt! <= now) {
+                existing.resetAt = now.addingTimeInterval(TimeInterval(existing.windowDurationMinutes * 60))
+            }
+            state.providers[idx].quota.sessionWindow = existing
+        } else {
+            state.providers[idx].quota.sessionWindow = QuotaWindow(
+                remainingPercent: clamped,
+                windowDurationMinutes: windowMinutes,
+                resetAt: now.addingTimeInterval(TimeInterval(windowMinutes * 60))
+            )
+        }
+        state.providers[idx].quota.updatedAt = now
+    }
+
+    public func applyLiveQuotaSnapshot(
+        in state: inout HubState,
+        kind: AIProviderKind,
+        snapshot: QuotaSnapshot
+    ) {
+        guard let idx = state.providers.firstIndex(where: { $0.kind == kind }) else { return }
+        let existingCooldown = state.providers[idx].quota.cooldownUntil
+        var merged = snapshot
+        if merged.cooldownUntil == nil {
+            merged.cooldownUntil = existingCooldown
+        }
+        state.providers[idx].quota = merged
+    }
+
     public func setProviderReserve(in state: inout HubState, providerID: UUID, percent: Int) {
         guard let idx = state.providers.firstIndex(where: { $0.id == providerID }) else { return }
         state.providers[idx].safetyReservePercent = min(max(percent, 0), 100)

@@ -98,7 +98,7 @@ public struct QuotaScheduler: Sendable {
                     let reason: PlanningHold
                     if failoverOff && p.id != projectPreferredProviderID { reason = .failover }
                     else if !p.isEnabled { reason = .disabled }
-                    else if p.quota.isCoolingDown(at: now) { reason = .cooldown }
+                    else if p.quota.isCoolingDown(at: now) || p.quota.isSessionExhausted(at: now) { reason = .cooldown }
                     else if spendable == 0 { reason = .reserve }
                     else if !p.quota.isUnlimited && spendable < cost { reason = .capacity }
                     else if !p.quota.isUnlimited && (remainingBudget[p.id] ?? 0) < cost { reason = .budget }

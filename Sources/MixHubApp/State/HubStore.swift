@@ -53,6 +53,7 @@ final class HubStore {
     var focusedTaskID: UUID?
     var selectedProjectID: UUID?
     var scanningProjectIDs: Set<UUID> = []
+    var isRefreshingQuotas = false
     let reports: ReportStore
     private(set) var state: HubState
     @ObservationIgnored private var committed: HubState
@@ -85,8 +86,16 @@ final class HubStore {
         do {
             if let saved = try repository.load() {
                 initial = saved
+                let now = Date()
                 for idx in initial.providers.indices {
                     initial.providers[idx].detectedCLIPath = detected[initial.providers[idx].kind]
+                    if !initial.providers[idx].quota.isUnlimited && initial.providers[idx].quota.sessionWindow == nil {
+                        initial.providers[idx].quota.sessionWindow = QuotaWindow(
+                            remainingPercent: initial.providers[idx].quota.remainingPercent,
+                            windowDurationMinutes: 300,
+                            resetAt: now.addingTimeInterval(3 * 3600)
+                        )
+                    }
                 }
             } else {
                 initial = SeedData.makeStarterState(detectedCLIs: detected)
@@ -101,6 +110,9 @@ final class HubStore {
         self.selectedProjectID = initial.projects.first?.id
         if loadError == nil { reports.load(initial.history.generation) }
         chat.reports = reports
+        if loadError == nil, initial.providers.contains(where: { $0.kind == .codex && $0.isCLIInstalled }) {
+            refreshLiveQuotas(silent: true)
+        }
     }
 
     func retryLoad() {
@@ -433,6 +445,48 @@ final class HubStore {
     func updateProviderRemaining(_ providerID: UUID, percent: Int) {
         engine.setProviderRemaining(in: &state, providerID: providerID, percent: percent)
         persist()
+    }
+
+    func updateProviderSessionRemaining(_ providerID: UUID, percent: Int) {
+        engine.setProviderSessionRemaining(in: &state, providerID: providerID, percent: percent)
+        persist()
+    }
+
+    func refreshLiveQuotas(silent: Bool = false) {
+        guard !isRefreshingQuotas else { return }
+        let codexCLI = state.providers.first(where: { $0.kind == .codex })?.detectedCLIPath
+        guard let codexCLI else {
+            if !silent { lastStatusMessage = "No live quota probes available yet (install codex CLI)." }
+            return
+        }
+
+        isRefreshingQuotas = true
+        if !silent { lastStatusMessage = "Refreshing live quotas…" }
+
+        Task { [weak self] in
+            let probe = CodexQuotaProbe(cliPath: codexCLI)
+            do {
+                let snapshot = try await Task.detached(priority: .utility) {
+                    try await probe.fetchQuota()
+                }.value
+                guard let self else { return }
+                self.isRefreshingQuotas = false
+                self.engine.applyLiveQuotaSnapshot(in: &self.state, kind: .codex, snapshot: snapshot)
+                let sessionText = snapshot.sessionWindow.map { "5h: \($0.remainingPercent)% left" } ?? ""
+                let msg = "Live Codex quota synced (\(sessionText) · Weekly: \(snapshot.remainingPercent)% left)"
+                let routing = self.engine.distributeNightShift(in: &self.state)
+                if self.persist(msg) {
+                    self.lastReviewerMap = routing.reviewerMap
+                    self.lastReviewerModelMap = routing.reviewerModelMap
+                }
+            } catch {
+                guard let self else { return }
+                self.isRefreshingQuotas = false
+                if !silent {
+                    self.lastStatusMessage = "Live quota refresh skipped: \(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     func updateProviderReserve(_ providerID: UUID, percent: Int) {

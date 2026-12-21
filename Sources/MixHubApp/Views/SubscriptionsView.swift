@@ -17,6 +17,21 @@ struct SubscriptionsView: View {
                     }
                     Spacer()
                     Button {
+                        store.refreshLiveQuotas()
+                    } label: {
+                        if store.isRefreshingQuotas {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("Refreshing…")
+                            }
+                        } else {
+                            Label("Refresh Live Quotas", systemImage: "gauge.with.dots.needle.67percent")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.isRefreshingQuotas)
+
+                    Button {
                         store.refreshLocalCLIs()
                     } label: {
                         Label("Scan Local CLIs", systemImage: "arrow.clockwise")
@@ -92,40 +107,89 @@ private struct SubscriptionDetailCard: View {
                 .labelsHidden()
             }
 
-            QuotaGaugeBar(provider: provider)
-
             if !provider.quota.isUnlimited {
-                HStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Remaining Quota: \(provider.quota.remainingPercent)% (\(ResetFormatter.string(for: provider.quota)))")
-                            .font(.caption.monospacedDigit())
-                        Slider(
-                            value: Binding(
-                                get: { Double(provider.quota.remainingPercent) },
-                                set: { store.updateProviderRemaining(provider.id, percent: Int($0)) }
-                            ),
-                            in: 0...100,
-                            step: 1
-                        ) { editing in
-                            if !editing { store.autoDistributeNightShift() }
+                VStack(alignment: .leading, spacing: 10) {
+                    if let session = provider.quota.sessionWindow {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("\(session.label) Rolling Limit: \(session.effectiveRemainingPercent())% left")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(session.isExhausted() ? .red : .primary)
+                                Spacer()
+                                Text(ResetFormatter.resetString(for: session.resetAt))
+                                    .font(.caption2)
+                                    .foregroundStyle(session.isExhausted() ? .red : .secondary)
+                            }
+                            SessionQuotaGaugeBar(
+                                window: session,
+                                accentColor: provider.kind.accentColor,
+                                isEnabled: provider.isEnabled
+                            )
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Safety Reserve Floor: \(provider.safetyReservePercent)% (Spendable: \(provider.quota.spendablePercent(safetyReservePercent: provider.safetyReservePercent))%)")
-                            .font(.caption.monospacedDigit())
-                        Slider(
-                            value: Binding(
-                                get: { Double(provider.safetyReservePercent) },
-                                set: { store.updateProviderReserve(provider.id, percent: Int($0)) }
-                            ),
-                            in: 0...80,
-                            step: 5
-                        ) { editing in
-                            if !editing { store.autoDistributeNightShift() }
+                        HStack {
+                            Text("Weekly Limit: \(provider.quota.remainingPercent)% left")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                            Spacer()
+                            Text(ResetFormatter.string(for: provider.quota))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        QuotaGaugeBar(provider: provider)
+                    }
+
+                    HStack(spacing: 18) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            let sessionPct = provider.quota.sessionWindow?.effectiveRemainingPercent() ?? 100
+                            Text("5-Hour Remaining: \(sessionPct)%")
+                                .font(.caption.monospacedDigit())
+                            Slider(
+                                value: Binding(
+                                    get: { Double(provider.quota.sessionWindow?.effectiveRemainingPercent() ?? 100) },
+                                    set: { store.updateProviderSessionRemaining(provider.id, percent: Int($0)) }
+                                ),
+                                in: 0...100,
+                                step: 1
+                            ) { editing in
+                                if !editing { store.autoDistributeNightShift() }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Weekly Remaining: \(provider.quota.remainingPercent)%")
+                                .font(.caption.monospacedDigit())
+                            Slider(
+                                value: Binding(
+                                    get: { Double(provider.quota.remainingPercent) },
+                                    set: { store.updateProviderRemaining(provider.id, percent: Int($0)) }
+                                ),
+                                in: 0...100,
+                                step: 1
+                            ) { editing in
+                                if !editing { store.autoDistributeNightShift() }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Weekly Reserve: \(provider.safetyReservePercent)% (Spendable: \(provider.quota.spendablePercent(safetyReservePercent: provider.safetyReservePercent))%)")
+                                .font(.caption.monospacedDigit())
+                            Slider(
+                                value: Binding(
+                                    get: { Double(provider.safetyReservePercent) },
+                                    set: { store.updateProviderReserve(provider.id, percent: Int($0)) }
+                                ),
+                                in: 0...80,
+                                step: 5
+                            ) { editing in
+                                if !editing { store.autoDistributeNightShift() }
+                            }
                         }
                     }
                 }
+            } else {
+                QuotaGaugeBar(provider: provider)
             }
 
             HStack(spacing: 10) {
